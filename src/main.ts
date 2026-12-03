@@ -70,7 +70,8 @@ for (const [id, strings] of Object.entries(languages)) {
 }
 const settings = el<HTMLDialogElement>("settings");
 const setStorm = stormSky(el("storm-sky"));
-installSettings(read, write);
+const refreshPreview = installSettings(read, write, (canvas, aspect, width, height) =>
+  scene?.drawPreview(canvas, aspect, width, height) ?? false);
 const birds = birdShadows(el<HTMLCanvasElement>("bird-shadows"), el("instrument"));
 const cameraInputs = Array.from(settings.querySelectorAll<HTMLInputElement>('input[name="view"]'));
 let cameraView: ReturnType<typeof readView> = readView(read("view"));
@@ -80,9 +81,13 @@ for (const input of cameraInputs) {
     cameraView = readView(input.value);
     write("view", cameraView);
     scene?.setView(cameraView);
+    refreshPreview();
   };
 }
-el("settings-open").onclick = () => settings.showModal();
+el("settings-open").onclick = () => {
+  settings.showModal();
+  refreshPreview();
+};
 installInputFeedback(surface);
 const playerName = el<HTMLInputElement>("player-name");
 playerName.value = read("name") || "";
@@ -112,6 +117,7 @@ el("result-ranking").onclick = openRanking;
 
 function paintText() {
   document.documentElement.lang = lang;
+  el("preview-distance").textContent = formatDistance(0, lang);
   select.value = lang;
   playerName.placeholder = rankingText[lang][0];
   playerName.setAttribute("aria-label", rankingText[lang][0]);
@@ -138,6 +144,8 @@ function paintText() {
   el("load").hidden = !starting && !failed;
   el("loading-text").hidden = !starting;
   el("retry-load").hidden = !failed;
+  el("preview-retry").hidden = !failed;
+  el("preview-loading").hidden = failed;
   el("motion").textContent = text(
     state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14,
   );
@@ -166,6 +174,7 @@ async function prepare() {
       scene.setView(cameraView);
       await scene.prepare();
       ready = true;
+      refreshPreview();
     })().finally(() => {
       loading = undefined;
     });
@@ -390,6 +399,7 @@ window.addEventListener("storage", (ev) => {
 el("world").addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
   graphicsLost = true;
+  refreshPreview();
   syncButtons();
   interrupt();
 });
@@ -400,13 +410,23 @@ el("world").addEventListener("webglcontextrestored", () => {
     if (ready) scene.draw(screen === "home" ? newRun() : state, screen, clock.tick * STEP + clock.accumulator);
     if (scene.isContextLost()) return;
     graphicsLost = false;
+    refreshPreview();
     syncButtons();
   });
 });
 paintText();
-prepare().catch(() => {
-  if (!ready && screen === "home") {
-    failed = true;
-    paintText();
+async function prepareHome() {
+  failed = false;
+  paintText();
+  try {
+    await prepare();
+  } catch {
+    if (!ready && screen === "home") {
+      failed = true;
+      paintText();
+      refreshPreview();
+    }
   }
-});
+}
+el("preview-retry").onclick = prepareHome;
+void prepareHome();

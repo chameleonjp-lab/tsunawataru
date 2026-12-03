@@ -27,7 +27,11 @@ function savedPosition(raw: string | null): Position | null {
     return p && valid(p.x) && valid(p.y) ? { x: p.x, y: p.y } : null;
   } catch { return null; }
 }
-export function installSettings(read: (key: string) => string | null, write: (key: string, value: string) => void) {
+export function installSettings(
+  read: (key: string) => string | null,
+  write: (key: string, value: string) => void,
+  drawPreview: (canvas: HTMLCanvasElement, aspect: number, width: number, height: number) => boolean,
+) {
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
   function soundToggle(id: string, apply: (enabled: boolean) => void) {
     const control = input(id);
@@ -46,11 +50,28 @@ export function installSettings(read: (key: string) => string | null, write: (ke
   const track = document.getElementById("preview-track")!;
   const marker = document.getElementById("preview-marker")!;
   const previewScreen = document.getElementById("preview-screen")!;
-  new ResizeObserver(([entry]) => {
-    if (entry.contentRect.width > 0) {
-      preview.style.setProperty("--preview-scale", String(entry.contentRect.width / previewScreen.offsetWidth));
-    }
-  }).observe(preview);
+  const viewport = document.querySelector("main")!;
+  const live = document.getElementById("preview-live") as HTMLCanvasElement;
+  const dialog = document.getElementById("settings") as HTMLDialogElement;
+  function refreshPreview() {
+    if (!dialog.open) return;
+    const width = viewport.clientWidth, height = viewport.clientHeight;
+    if (!width || !height) return;
+    const aspect = width / height;
+    preview.style.setProperty("--preview-aspect", String(aspect));
+    previewScreen.style.width = width + "px";
+    previewScreen.style.height = height + "px";
+    const box = preview.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    preview.style.setProperty("--preview-scale", String(box.width / width));
+    live.hidden = !drawPreview(live, aspect, box.width, box.height);
+    const fitsReference = width * 700 === height * 402;
+    preview.toggleAttribute("data-reference", fitsReference);
+    document.getElementById("preview-notice")!.hidden = !live.hidden || fitsReference;
+  }
+  const observer = new ResizeObserver(refreshPreview);
+  observer.observe(viewport);
+  observer.observe(preview);
   const wide = matchMedia("(min-aspect-ratio: 6/5)");
   let position = savedPosition(read("meter-position"));
   function display() {
@@ -112,4 +133,5 @@ export function installSettings(read: (key: string) => string | null, write: (ke
     drag = null;
     display();
   };
+  return refreshPreview;
 }

@@ -520,8 +520,8 @@ dialog input {
 .position-controls button { overflow-wrap: anywhere; }
 #meter-preview {
   position: relative;
-  width: min(100%, clamp(115px, 23dvh, 184px));
-  aspect-ratio: 402 / 700;
+  width: min(100%, calc(clamp(200px, 40dvh, 320px) * var(--preview-aspect, 0.5743)));
+  aspect-ratio: var(--preview-aspect, 402 / 700);
   margin: 4px auto;
   overflow: hidden;
   --preview-view: url("./assets/preview-rear.webp");
@@ -537,16 +537,24 @@ dialog input {
   border-radius: 7px;
   pointer-events: none;
 }
-#meter-preview::before { background: #c6dadb var(--preview-view) center / cover; }
+#meter-preview::before { background: #c6dadb; }
+#meter-preview[data-reference]::before { background: #c6dadb var(--preview-view) center / cover; }
+#preview-notice { grid-column: 1 / -1; font-size: 13px; }
 #meter-preview::after { border: 1px solid #536e68; }
-/* Use the same HUD and movement area as a 402 × 700 portrait game. */
+#preview-live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  pointer-events: none;
+}
+/* Settings scales the actual playing viewport and its HUD together. */
 #preview-screen {
   position: absolute;
   inset: 0 auto auto 0;
   display: flex;
   flex-direction: column;
-  width: 402px;
-  height: 700px;
   transform: scale(var(--preview-scale));
   transform-origin: top left;
   pointer-events: none;
@@ -563,6 +571,11 @@ dialog input {
   #settings { width: min(92vw, 640px); padding: 12px 18px; }
   .settings-groups { grid-template-columns: 1fr 1.3fr; }
   .position-options { grid-column: 2; grid-row: 1 / 3; }
+}
+@media (orientation: landscape) {
+  .position-editor { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .position-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  #meter-reset { grid-column: 1 / -1; }
 }
 .tap-ring {
   position: fixed;

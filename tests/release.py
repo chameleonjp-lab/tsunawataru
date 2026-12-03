@@ -56,6 +56,17 @@ def play(browser, url, mobile):
         assert page.locator("#home .best").count() == 0
         expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
         press("#settings-open")
+        if mobile:
+            for view in ("rear", "high", "top"):
+                page.locator(f'input[name="view"][value="{view}"]').check()
+                image_size = page.locator("#meter-preview").evaluate("""async el => {
+                  const url = getComputedStyle(el, '::before').backgroundImage;
+                  const img = new Image();
+                  img.src = url.slice(5, -2);
+                  await img.decode();
+                  return [img.naturalWidth, img.naturalHeight, img.src];
+                }""")
+                assert image_size[:2] == [402, 700] and f"preview-{view}-" in image_size[2], image_size
         page.locator('input[value="high"]').check()
         press("#settings form button")
         press("#start")
@@ -117,6 +128,55 @@ def play(browser, url, mobile):
             assert expected_url in loaded, f"Model not loaded: {expected_url}"
         assert not errors, errors
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
+
+
+def check_preview_geometry(browser, url):
+    with browser.new_context(viewport={"width": 402, "height": 874}, is_mobile=True,
+                             has_touch=True, locale="de-DE") as context:
+        context.route("**/rest/v1/rpc/tsunawataru_*", lambda r: r.fulfill(json=True))
+        page = context.new_page()
+        for width, height in [(402, 874), (700, 402)]:
+            page.goto(url, wait_until="networkidle")
+            page.locator("#settings-open").tap()
+            page.set_viewport_size({"width": width, "height": height})
+            live = page.locator("#preview-live")
+            expect(live).to_be_visible()
+            page.wait_for_function("""() => {
+              const frame = document.querySelector('#meter-preview').getBoundingClientRect();
+              return Math.abs(frame.width / frame.height - innerWidth / innerHeight) < 0.002;
+            }""")
+            signatures = []
+            for view in ("high", "top", "rear"):
+                page.locator(f'[name="view"][value="{view}"]').check()
+                signatures.append(live.evaluate("""canvas => {
+                  const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+                  let count = 0, hash = 0;
+                  for(let i=0; i<pixels.length; i+=4) {
+                    if(Math.abs(pixels[i]-49)+Math.abs(pixels[i+1]-85)+Math.abs(pixels[i+2]-81)<16) {
+                      count++;
+                      hash = (Math.imul(hash, 31) + i/4) | 0;
+                    }
+                  }
+                  if(count < pixels.length / 400) throw Error('Missing rider silhouette');
+                  return hash;
+                }"""))
+            assert len(set(signatures)) == 3, signatures
+            page.locator("#meter-x").fill("50")
+            page.locator("#meter-y").fill("5")
+            distances = page.locator("#preview-distance").inner_text()
+            assert distances == "0,00"
+            predicted = page.locator("#meter-preview").evaluate("""frame => {
+              const f = frame.getBoundingClientRect(), r = document.querySelector('#preview-marker').getBoundingClientRect();
+              return [(r.x-f.x)*innerWidth/f.width, (r.y-f.y)*innerHeight/f.height,
+                      r.width*innerWidth/f.width, r.height*innerHeight/f.height];
+            }""")
+            page.locator("#settings form button").tap()
+            page.locator("#start").tap()
+            expect(page.locator("#game")).to_be_visible()
+            actual = page.locator("#instrument").bounding_box()
+            assert all(abs(actual[k]-v)<1 for k,v in zip(("x","y","width","height"),predicted)), (actual, predicted)
+    print("Tall portrait and landscape previews match the playing HUD, localized zero and three silhouettes")
+
 
 
 def check_sharing(browser, url):
@@ -310,6 +370,7 @@ def main():
                 with serve(args.dist) as url:
                     for mobile in (True, False):
                         play(browser, url, mobile)
+                    check_preview_geometry(browser, url)
                     retry_broken_model(browser, url)
                     check_sharing(browser, url)
                     check_ranking_sync(browser, url)
