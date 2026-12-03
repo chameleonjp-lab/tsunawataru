@@ -33,7 +33,7 @@ test("every supported language has 101 distinct titles and translated controls",
       );
     }
     assert.equal(titles.size, 101, lang);
-    assert.equal(labels(lang).length, 8, lang);
+    assert.equal(labels(lang).length, 9, lang);
   }
 });
 test("score tiers, strict over-2km storm and share use this run", () => {

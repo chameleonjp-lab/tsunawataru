@@ -1,9 +1,9 @@
 import "./style.css";
-import { Clock, STEP, direction, step, newRun } from "./physics";
+import { Clock, STEP, direction, step, newRun, type Run } from "./physics";
 import { languages, resolveLang, type Lang } from "./i18n";
-import { makeScene } from "./scene";
+import { makeScene, readView } from "./scene";
 import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
-import { installInputFeedback, startMusic, stopMusic } from "./feedback";
+import { surfaceTap, installInputFeedback, startMusic, stopMusic } from "./feedback";
 import { createRanking, rankingURL, topDistances, type SendState } from "./ranking";
 import { rankingText } from "./ranking-text";
 import { stormSky } from "./storm";
@@ -52,7 +52,16 @@ let state = newRun(),
   clock = new Clock(),
   last = 0,
   request = 0;
-const text = (idx: number) => languages[lang][idx];
+const mouse = matchMedia("(hover: hover) and (pointer: fine)");
+function rideInstructions() {
+  const [tap, click, goal] = languages[lang][2];
+  return [mouse.matches ? click : tap, goal] as const;
+}
+function text(idx: number) {
+  const value = languages[lang][idx];
+  return typeof value === "string" ? value : rideInstructions().join(" ");
+}
+mouse.addEventListener("change", paintText);
 for (const [id, strings] of Object.entries(languages)) {
   const opt = new Option(strings[0], id);
   select.add(opt);
@@ -60,13 +69,13 @@ for (const [id, strings] of Object.entries(languages)) {
 const settings = el<HTMLDialogElement>("settings");
 const setStorm = stormSky(el("storm-sky"));
 const cameraInputs = Array.from(settings.querySelectorAll<HTMLInputElement>('input[name="view"]'));
-let highView = read("view") === "high";
+let cameraView: ReturnType<typeof readView> = readView(read("view"));
 for (const input of cameraInputs) {
-  input.checked = (input.value === "high") === highView;
+  input.checked = input.value === cameraView;
   input.onchange = () => {
-    highView = input.value === "high";
-    write("view", input.value);
-    scene?.setHighView(highView);
+    cameraView = readView(input.value);
+    write("view", cameraView);
+    scene?.setView(cameraView);
   };
 }
 el("settings-open").onclick = () => settings.showModal();
@@ -143,6 +152,8 @@ function paintText() {
     .querySelectorAll<HTMLElement>("[data-t]")
     .forEach((e) => (e.textContent = text(Number(e.dataset.t))));
   el("pause").setAttribute("aria-label", text(10));
+  const [action, goal] = rideInstructions();
+  el("instructions").replaceChildren(action, document.createElement("br"), goal);
   surface.setAttribute("aria-label", text(2));
   el("gauge").setAttribute("aria-label", text(15));
   el("load").hidden = !starting && !failed;
@@ -172,7 +183,7 @@ async function prepare() {
   if (!loading)
     loading = (async () => {
       scene ??= makeScene(el("world"), el("alps"), el("next-alps"));
-      scene.setHighView(highView);
+      scene.setView(cameraView);
       await scene.prepare();
       ready = true;
     })().finally(() => {
@@ -221,6 +232,8 @@ async function begin() {
     state = newRun();
     prev = { ...state };
     clock = new Clock();
+    blinkStart = 0;
+    paintGauge(state);
     paused = false;
     el("paused").hidden = true;
     changeScreen("game");
@@ -255,6 +268,20 @@ function finish() {
   scene?.draw(state, "result");
   el("again").focus({ preventScroll: true });
 }
+// Count simulation ticks so pausing and dropping display frames preserve the phase.
+function blinkTicks(cm: number) {
+  if (cm >= 200_000) return Math.round(0.4 / STEP);
+  if (cm >= 150_000) return Math.round(0.3 / STEP);
+  if (cm >= 100_000) return Math.round(0.2 / STEP);
+  return 0;
+}
+const dot = el("dot");
+let blinkStart = 0;
+function paintGauge(shown: Run) {
+  const period = blinkTicks(shown.scoreCm);
+  dot.hidden = period > 0 && Math.floor((clock.tick - blinkStart) / period) % 2 === 1;
+  dot.style.transform = `translate(${Math.tanh(shown.roll * 4) * 18}px, ${-Math.tanh(shown.pitch * 4) * 18}px)`;
+}
 function frame(now: number) {
   request = 0;
   if (screen !== "game" || paused || document.hidden) return;
@@ -265,6 +292,7 @@ function frame(now: number) {
   clock.advance((now - last) / 1000, (taps) => {
     prev = { ...state };
     step(state, taps);
+    if (blinkTicks(prev.scoreCm) !== blinkTicks(state.scoreCm)) blinkStart = clock.tick;
     if (prev.mode !== "fall" && state.mode === "fall") saveRun();
   });
   last = now;
@@ -283,12 +311,7 @@ function frame(now: number) {
   }
   scene!.draw(shown, "game", clock.tick * STEP + clock.accumulator);
   el("meters").textContent = formatDistance(state.scoreCm, lang);
-  el("dot").style.transform =
-    "translate(" +
-    Math.tanh(shown.roll * 4) * 18 +
-    "px," +
-    -Math.tanh(shown.pitch * 4) * 18 +
-    "px)";
+  paintGauge(shown);
   el("motion").textContent = text(
     state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14,
   );
@@ -312,6 +335,7 @@ surface.addEventListener("pointerdown", (e) => {
     return;
   e.preventDefault();
   const r = surface.getBoundingClientRect();
+  surfaceTap(e, r);
   const dir = direction(
     e.clientX - r.left,
     e.clientY - r.top,

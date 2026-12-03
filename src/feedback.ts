@@ -8,7 +8,7 @@ export function stopMusic() {
 }
 
 let context: AudioContext | undefined;
-function playTap() {
+function playTap(from: number, to: number) {
   try {
     context ??= new AudioContext();
     if (context.state !== "running") void context.resume().catch(() => {});
@@ -16,8 +16,8 @@ function playTap() {
     const tone = context.createOscillator(),
       gain = context.createGain();
     tone.type = "sine";
-    tone.frequency.setValueAtTime(740, t);
-    tone.frequency.exponentialRampToValueAtTime(470, t + 0.065);
+    tone.frequency.setValueAtTime(from, t);
+    tone.frequency.exponentialRampToValueAtTime(to, t + 0.065);
     gain.gain.setValueAtTime(0.001, t);
     gain.gain.exponentialRampToValueAtTime(0.1, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
@@ -32,6 +32,27 @@ function playTap() {
     /* Sound is optional when the output device is unavailable. */
   }
 }
+function markTap(e: PointerEvent) {
+  const ring = document.createElement("i");
+  ring.className = "tap-ring";
+  ring.setAttribute("aria-hidden", "true");
+  ring.style.left = e.clientX + "px";
+  ring.style.top = e.clientY + "px";
+  (document.querySelector("dialog[open]") || document.body).append(ring);
+  window.setTimeout(() => ring.remove(), 400);
+}
+
+export function surfaceTap(e: PointerEvent, rect: DOMRect) {
+  const x = e.clientX - rect.left - rect.width / 2;
+  const y = e.clientY - rect.top - rect.height / 2;
+  // Axis ties use right/bottom. The centre keeps the neutral control sound.
+  if (x === 0 && y === 0) playTap(740, 470);
+  else if (y < 0 && x >= 0) playTap(880, 1320);
+  else if (x >= 0) playTap(440, 330);
+  else if (y >= 0) playTap(294, 196);
+  else playTap(587, 880);
+  markTap(e);
+}
 export function installInputFeedback(surface: HTMLElement) {
   document.addEventListener(
     "pointerdown",
@@ -39,17 +60,11 @@ export function installInputFeedback(surface: HTMLElement) {
       if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element))
         return;
       if (
-        !e.target.closest("#surface, button, a, select, input, #settings label")
+        !e.target.closest("button, a, select, input, #settings label")
       )
         return;
-      playTap();
-      const ring = document.createElement("i");
-      ring.className = "tap-ring";
-      ring.setAttribute("aria-hidden", "true");
-      ring.style.left = e.clientX + "px";
-      ring.style.top = e.clientY + "px";
-      (document.querySelector("dialog[open]") || document.body).append(ring);
-      window.setTimeout(() => ring.remove(), 400);
+      playTap(740, 470);
+      markTap(e);
     },
     true,
   );

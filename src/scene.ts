@@ -33,6 +33,9 @@ export async function loadRig(low: boolean) {
     controller.abort();
   }
 }
+export function readView(value: string | null) {
+  return value === "high" || value === "top" ? value : "rear";
+}
 export function makeScene(
   canvas: HTMLCanvasElement,
   background: HTMLCanvasElement,
@@ -105,19 +108,29 @@ export function makeScene(
   const landscape = landscapeLayers(background, nextBackground);
   const clouds = cloudDigits();
   scene.add(clouds.points);
-  let highView = false;
+  let cameraView: ReturnType<typeof readView> = "rear";
   let lastScreen = "home";
   function view(home: boolean) {
     const tall = camera.aspect < 0.9;
     camera.fov = home ? (tall ? 36 : 33) : tall ? 44 : 37;
+    camera.up.set(0, 1, 0);
     if (home) {
       camera.position.set(
         tall ? 3.1 : 3.65,
         tall ? 1.78 : 1.85,
         tall ? -3.2 : -3.05,
       );
-      camera.lookAt(innerWidth <= innerHeight ? v(0, 0.98, 0) : v(0.9, 0.97, 1.05));
-    } else if (highView) {
+      const fullBackdrop = canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight;
+      camera.lookAt(fullBackdrop ? v(0.9, 0.97, 1.05) : v(0, 0.98, 0));
+    } else if (cameraView === "top") {
+      // Forward is world -Z. Set an explicit screen-up when looking straight down.
+      camera.up.set(0, 0, -1);
+      const halfFov = T.MathUtils.degToRad(camera.fov / 2);
+      // Fit outstretched hands across the shorter portrait dimension.
+      const height = Math.max(4.65, 2.1 + 1.08 / (Math.tan(halfFov) * camera.aspect));
+      camera.position.set(0, height, 0);
+      camera.lookAt(0, 0, 0);
+    } else if (cameraView === "high") {
       camera.position.set(tall ? 1.15 : 1.45, tall ? 4.1 : 3.85,
         tall ? Math.max(4.15, 2.36 / camera.aspect) : 4.0);
       camera.lookAt(0, 0.96, -0.55);
@@ -138,10 +151,10 @@ export function makeScene(
     if (!w || !h) return;
     camera.aspect = w / h;
     view(lastScreen === "home");
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, Math.sqrt(3_000_000 / (w * h))));
     renderer.setSize(w, h, false);
     landscape.resize(w, h);
-    landscape.show(lastScreen === "home" ? 0 : lastDistance);
+    landscape.show(lastScreen === "home" ? 0 : lastDistance, lastScreen !== "home" && cameraView === "top");
   }
   resize();
   function draw(s: Run, screen: string, time = 0) {
@@ -153,7 +166,7 @@ export function makeScene(
     rig.pose(s);
     const d = s.distance;
     lastDistance = d;
-    landscape.show(d);
+    landscape.show(d, screen !== "home" && cameraView === "top");
     if (screen === "game") clouds.update(s.scoreCm, time, camera, rig.head);
     else clouds.points.visible = false;
     markers.position.z = d % 5;
@@ -163,7 +176,7 @@ export function makeScene(
   return {
     resize,
     draw,
-    setHighView(value: boolean) { highView = value; view(lastScreen === "home"); },
+    setView(value: typeof cameraView) { cameraView = value; view(lastScreen === "home"); },
     isContextLost: () => renderer.getContext().isContextLost(),
     async prepare() {
       if (!rig) {

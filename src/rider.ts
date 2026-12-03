@@ -132,6 +132,7 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
   const seatOffset = point(seat).sub(point(pelvis));
   function pose(s: Run) {
     const t = s.fallTime;
+    const flail = s.mode === "fall" ? T.MathUtils.smoothstep(t, 0, 0.18) : 0;
     const slip = Math.sin(s.roll) || 0.12;
     const contact = tyreContact(s.roll, s.pitch, s.lateral);
     // At release both roots have their last mounted transform. Only the air phase separates them.
@@ -188,19 +189,17 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
         -0.32,
         0.32,
       );
-      const elbow = shoulder
-        .clone()
-        .add(
-          v(
-            sign * 0.27,
-            -0.095 + sign * sway + 0.14 * t,
-            -0.055 - s.pitch * 0.15,
-          ),
-        );
-      align(leg.arm, leg.elbow, body.localToWorld(elbow));
-      const hand = body
-        .worldToLocal(point(leg.elbow))
-        .add(v(sign * 0.23, 0.035 + sign * sway + 0.1 * t, -0.09));
+      const upper = v(sign * 0.27, -0.095 + sign * sway, -0.055 - s.pitch * 0.15);
+      const forearm = v(sign * 0.23, 0.035 + sign * sway, -0.09);
+      if (flail > 0) {
+        // Alternate broad shoulder circles; the bent forearm trails the shoulder.
+        const angle = t * Math.PI * 5.5 + (sign < 0 ? 0 : Math.PI * 0.85);
+        upper.lerp(v(sign * 0.27, 0.34 * Math.sin(angle), 0.33 * Math.cos(angle)), flail);
+        forearm.lerp(v(sign * 0.18, 0.31 * Math.sin(angle - 0.75),
+          0.33 * Math.cos(angle - 0.75)), flail);
+      }
+      align(leg.arm, leg.elbow, body.localToWorld(shoulder.add(upper)));
+      const hand = body.worldToLocal(point(leg.elbow)).add(forearm);
       align(leg.elbow, leg.hand, body.localToWorld(hand));
       leg.cap.quaternion
         .copy(rests.get(leg.cap)!)
