@@ -130,6 +130,11 @@ function openRanking() {
   url.searchParams.set("lang", lang);
   window.open(url.href, "_blank", "noopener,noreferrer");
 }
+function openPost(cm?: number) {
+  window.open(shareURL(lang, text(1), cm), "_blank", "noopener,noreferrer");
+}
+el("home-post").onclick = () => openPost();
+el("result-post").onclick = () => openPost(state.scoreCm);
 el("ranking").onclick = openRanking;
 el("result-ranking").onclick = openRanking;
 
@@ -156,14 +161,14 @@ function paintText() {
   });
   const ui = labels(lang);
   document.querySelectorAll<HTMLElement>("[data-label]").forEach(e => e.textContent = ui[Number(e.dataset.label)]);
-  el<HTMLAnchorElement>("home-share").href = shareURL(lang, text(1));
   if (screen === "result") {
     const view = resultViews[runView];
     const image = el<HTMLImageElement>("result-view");
     image.src = view.image;
     image.alt = ui[view.label];
-    el<HTMLAnchorElement>("result-share").href = shareURL(lang, text(1), state.scoreCm);
-    el("total").textContent = formatDistance(state.scoreCm, lang);
+    const distance = formatDistance(state.scoreCm, lang);
+    el("total").textContent = distance;
+    result.style.setProperty("--score-length", String(distance.length));
     el("best-distance").textContent = formatDistance(best, lang);
     el("earned").textContent = earnedTitle(state.scoreCm, lang);
   }

@@ -31,8 +31,33 @@ with sync_playwright() as p:
     page.add_init_script("localStorage.setItem('tsunawataru.v1.bestCm','200001')")
 
     def result_share_text():
-        href = page.locator("#result-share").get_attribute("href")
+        # Capture the actual button action without leaving this run during the locale matrix.
+        href = page.locator("#result-post").evaluate("""button => {
+            let target;
+            const open = window.open;
+            try {
+                window.open = url => { target = url; return null; };
+                button.click();
+            } finally {
+                window.open = open;
+            }
+            return target;
+        }""")
         return parse_qs(urlparse(href).query)["text"][0]
+
+    def check_score_layout():
+        assert page.locator(".score").evaluate("""score => {
+            const digits = score.querySelector("#total");
+            const number = digits.getBoundingClientRect();
+            const unit = score.querySelector("em").getBoundingClientRect();
+            const photo = document.querySelector("#result-view").getBoundingClientRect();
+            const card = document.querySelector(".resultcard").getBoundingClientRect();
+            const screen = document.querySelector("#result");
+            return digits.getClientRects().length === 1 && unit.top < number.bottom && unit.left >= number.right - 1
+                && (unit.right <= photo.left || number.top >= photo.bottom)
+                && number.left >= card.left && unit.right <= card.right
+                && card.left >= 0 && card.right <= innerWidth && screen.scrollWidth <= screen.clientWidth;
+        }"""), (page.viewport_size, page.locator("#total").inner_text())
 
     page.goto(args.url, wait_until="networkidle")
     for cm, tier, storm in [(49999,0,False),(50000,1,False),(100000,2,False),(150000,3,False),
@@ -74,13 +99,7 @@ with sync_playwright() as p:
             expect(image).to_have_attribute("alt", view_label)
             src = image.evaluate("async e => { await e.decode(); return e.currentSrc; }")
             assert f"result-{views[i]}.webp" in src, src
-            assert page.locator(".score").evaluate("""e => {
-                const number = e.querySelector('#total').getBoundingClientRect();
-                const unit = e.querySelector('em').getBoundingClientRect();
-                const photo = document.querySelector('#result-view').getBoundingClientRect();
-                return unit.top < number.bottom && unit.left >= number.right
-                    && (unit.right <= photo.left || number.top >= photo.bottom);
-            }"""), (width, height, lang)
+        check_score_layout()
         expect(page.locator(".best")).to_have_text(expected + " m")
         assert page.locator("#meters").text_content() == expected
         assert expected in result_share_text().splitlines()[1]
@@ -89,6 +108,20 @@ with sync_playwright() as p:
             return [parseFloat(style.fontSize), style.fontFamily, style.fontWeight, style.fontVariantNumeric, style.color];
         })""")
         assert total[0] > best[0] and total[4] != best[4], (lang, total, best)
-        assert total[1:4] == best[1:4] and "tabular-nums" in total[3] and "lining-nums" in total[3]
+        assert int(total[2]) > int(best[2]) and total[0] > 32, (lang, total, best)
+        assert total[1] == best[1] and total[3] == best[3]
+        assert "tabular-nums" in total[3] and "lining-nums" in total[3]
     print("HUD, result, saved best and share agree in every supported language")
+    page.locator("#back").tap()
+    page.locator("#lang").select_option("ja")
+    for i, (width, height, cm) in enumerate([(402, 700, 734), (320, 568, 9999999), (700, 402, 100000000)]):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate("cm => window.testScore = cm", cm)
+        page.locator("#again" if i else "#start").tap()
+        expect(page.locator("#result")).to_be_visible()
+        expect(page.locator("#total")).to_have_text(f"{cm / 100:,.2f}")
+        check_score_layout()
+        if cm == 734:
+            assert page.locator("#total").evaluate("e => parseFloat(getComputedStyle(e).fontSize)") >= 50
+    print("Short scores stay prominent and long decorated scores fit the viewport")
     browser.close()
