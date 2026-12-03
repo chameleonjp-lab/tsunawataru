@@ -114,6 +114,12 @@ def play(browser, url, mobile):
         distance = page.locator("#total").inner_text()
         assert float(distance) > 0, distance
         expect(page.locator("#result .best")).to_have_text(distance + " m")
+        photo = page.locator("#result-view")
+        expect(photo).to_have_attribute("alt", "後ろ斜め上")
+        assert photo.evaluate("""async e => {
+            await e.decode();
+            return e.naturalWidth === 288 && e.naturalHeight === 288;
+        }""")
         assert page.locator("#earned").inner_text()
         expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
         press("#again")
@@ -308,8 +314,9 @@ def check_sharing(browser, url):
                 lines = [page.locator("#earned").inner_text(), page.locator("#total").inner_text() + "m進んだ！"]
             button = page.locator("#" + screen).get_by_role("link", name="Xにシェア", exact=True)
             expect(button).to_be_in_viewport(ratio=1)
+            bounds = button.bounding_box()
             with context.expect_page() as opened:
-                button.tap()
+                button.tap(position={"x": 6, "y": bounds["height"] / 2})
             popup = opened.value
             popup.wait_for_url("https://x.com/intent/tweet?*")
             intent = urlparse(popup.url)

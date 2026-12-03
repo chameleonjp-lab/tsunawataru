@@ -636,17 +636,24 @@ dialog input {
   margin: auto;
 }
 .result-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(64px, 20vw, 86px);
-  column-gap: 12px;
-  align-items: start;
+  display: flow-root;
 }
 #result-view {
-  grid-area: 1 / 2 / span 3;
-  width: 100%;
+  float: right;
+  width: clamp(64px, 20vw, 86px);
   height: auto;
+  margin: 0 0 6px 12px;
   border: 1px solid #647b6f;
   border-radius: 8px;
+}
+.result-summary .earned, .result-summary h2 {
+  display: flow-root;
+}
+/* Keep the unit with the number. Use the full row when the photo leaves too little space. */
+.result-summary .score {
+  display: inline-block;
+  width: max-content;
+  max-width: 100%;
 }
 .earned {
   color: #884223;
@@ -846,9 +853,12 @@ dialog input {
   font-weight: 700; text-align: center; pointer-events: none;
 }
 #lesson-text {
-  max-width: min(calc(100% - 24px), 42rem);
+  max-width: calc(100% - 2 * max(12px, env(safe-area-inset-left), env(safe-area-inset-right)));
   line-height: 1.4;
   text-wrap: balance;
+}
+#lesson[data-target-above] #lesson-text {
+  top: 57%;
 }
 #ride-notice { top: max(17px, env(safe-area-inset-top)); left: auto; right: max(79px, calc(env(safe-area-inset-right) + 67px)); transform: none; max-width: min(calc(100vw - 215px), 24rem); font-size: clamp(12px, 3vw, 18px); }
 #meter-area { position: relative; }
