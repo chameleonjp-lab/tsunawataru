@@ -69,7 +69,7 @@ def exercise(browser, width, height, touch, timing=False):
           return e.querySelector('br') && bounds(e.lastChild).top >= bounds(e.firstChild).bottom - 1;
         }""")
         assert "POPOPO" not in page.locator("#home").inner_text().upper()
-        for selector in ["#settings-open", "#start", "#home-share", "#ranking"]:
+        for selector in ["#settings-open", "#start", "#home-post", "#ranking"]:
             box = page.locator(selector)
             expect(box).to_be_in_viewport(ratio=1)
             assert box.evaluate("""e => { const r = e.getBoundingClientRect();

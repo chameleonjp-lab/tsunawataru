@@ -31,7 +31,18 @@ with sync_playwright() as p:
     page.add_init_script("localStorage.setItem('tsunawataru.v1.bestCm','200001')")
 
     def result_share_text():
-        href = page.locator("#result-share").get_attribute("href")
+        # Capture the actual button action without leaving this run during the locale matrix.
+        href = page.locator("#result-post").evaluate("""button => {
+            let target;
+            const open = window.open;
+            try {
+                window.open = url => { target = url; return null; };
+                button.click();
+            } finally {
+                window.open = open;
+            }
+            return target;
+        }""")
         return parse_qs(urlparse(href).query)["text"][0]
 
     page.goto(args.url, wait_until="networkidle")
@@ -89,6 +100,8 @@ with sync_playwright() as p:
             return [parseFloat(style.fontSize), style.fontFamily, style.fontWeight, style.fontVariantNumeric, style.color];
         })""")
         assert total[0] > best[0] and total[4] != best[4], (lang, total, best)
-        assert total[1:4] == best[1:4] and "tabular-nums" in total[3] and "lining-nums" in total[3]
+        assert int(total[2]) > int(best[2]) and total[0] >= 42, (lang, total, best)
+        assert total[1] == best[1] and total[3] == best[3]
+        assert "tabular-nums" in total[3] and "lining-nums" in total[3]
     print("HUD, result, saved best and share agree in every supported language")
     browser.close()

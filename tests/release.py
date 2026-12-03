@@ -55,7 +55,7 @@ def play(browser, url, mobile):
         assert response and response.ok and not errors, errors
         expect(page.locator("#home")).to_be_visible()
         assert page.locator("#home .best").count() == 0
-        expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
+        expect(page.locator("#home-post")).to_be_in_viewport(ratio=1)
         press("#settings-open")
         if mobile:
             for view in ("rear", "high", "top"):
@@ -121,7 +121,7 @@ def play(browser, url, mobile):
             return e.naturalWidth === 288 && e.naturalHeight === 288;
         }""")
         assert page.locator("#earned").inner_text()
-        expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
+        expect(page.locator("#result-post")).to_be_in_viewport(ratio=1)
         press("#again")
         expect(page.locator("#game")).to_be_visible()
         assert float(page.locator("#meters").inner_text()) < float(distance)
@@ -312,7 +312,10 @@ def check_sharing(browser, url):
                 page.locator("#start").tap()
                 expect(page.locator("#result")).to_be_visible(timeout=40_000)
                 lines = [page.locator("#earned").inner_text(), page.locator("#total").inner_text() + "m進んだ！"]
-            button = page.locator("#" + screen).get_by_role("link", name="Xにシェア", exact=True)
+            button = page.locator("#" + screen).get_by_role("button", name="Xにシェア", exact=True)
+            # Model a browser that hides external social links while leaving game controls available.
+            page.add_style_tag(content='a[href^="https://x.com/intent/"] { display: none !important; }')
+            expect(page.locator("#" + screen).get_by_role("button", name="ランキング", exact=True)).to_be_visible()
             expect(button).to_be_in_viewport(ratio=1)
             bounds = button.bounding_box()
             with context.expect_page() as opened:
@@ -381,7 +384,7 @@ def check_ranking_sync(browser, url):
         field.fill(" うちゃ ")
         page.locator("#start").tap()
         expect(page.locator("#result")).to_be_visible(timeout=40_000)
-        expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
+        expect(page.locator("#result-post")).to_be_in_viewport(ratio=1)
         expect(page.locator("#send-retry")).to_be_visible()
         assert len(starts) == 1 and list(starts.values())[0]["p_name"] == "うちゃ"
         assert scores[0]["p_distance_cm"] == round(float(page.locator("#total").inner_text()) * 100)
@@ -447,7 +450,7 @@ def check_start_controls(browser, url):
                 pending = []
                 page.route("**/models/rider-low.glb", lambda route: pending.append(route))
                 page.goto(url, wait_until="domcontentloaded")
-                expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
+                expect(page.locator("#home-post")).to_be_in_viewport(ratio=1)
                 button = page.locator("#start")
                 expect(button).to_have_text("スタート→")
                 rect = button.bounding_box()
