@@ -79,8 +79,10 @@ export function installSettings(
     const point = position ?? { x: wide.matches ? 100 : 50, y: 100 };
     x.value = String(point.x);
     y.value = String(point.y);
-    document.documentElement.style.setProperty("--meter-x", point.x + "%");
-    document.documentElement.style.setProperty("--meter-y", point.y + "%");
+    // Split only the space left after the localized meter has been laid out.
+    const tracks = (percent: number) => `${percent}fr max-content ${100 - percent}fr`;
+    document.documentElement.style.setProperty("--meter-columns", tracks(point.x));
+    document.documentElement.style.setProperty("--meter-rows", tracks(point.y));
   }
   function save() { write("meter-position", JSON.stringify(position)); }
   function fromSliders() {

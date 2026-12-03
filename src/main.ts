@@ -115,6 +115,12 @@ function openRanking() {
 el("ranking").onclick = openRanking;
 el("result-ranking").onclick = openRanking;
 
+const motion = el("motion");
+function paintMotion() {
+  const label = text(state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14);
+  if (motion.textContent !== label) motion.textContent = label;
+}
+
 function paintText() {
   document.documentElement.lang = lang;
   const stateNames = [text(12), text(13), text(14)].join("\n");
@@ -150,9 +156,7 @@ function paintText() {
   el("retry-load").hidden = !failed;
   el("preview-retry").hidden = !failed;
   el("preview-loading").hidden = failed;
-  el("motion").textContent = text(
-    state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14,
-  );
+  paintMotion();
 }
 select.addEventListener("change", () => {
   lang = select.value as Lang;
@@ -325,9 +329,7 @@ function frame(now: number) {
   scene!.draw(shown, "game", clock.tick * STEP + clock.accumulator);
   el("meters").textContent = formatDistance(state.scoreCm, lang);
   paintGauge(shown);
-  el("motion").textContent = text(
-    state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14,
-  );
+  paintMotion();
   birds.draw(clock.tick);
   if (state.fallTime >= 0.78) {
     finish();

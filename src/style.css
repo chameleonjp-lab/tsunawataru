@@ -199,19 +199,16 @@ em {
 }
 .meter-area {
   flex: 1;
-  position: relative;
+  display: grid;
+  grid-template-columns: var(--meter-columns);
+  grid-template-rows: var(--meter-rows);
   min-height: 0;
   pointer-events: none;
   margin: 8px max(20px, env(safe-area-inset-right))
     max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 .instrument {
-  position: absolute;
-  left: var(--meter-x);
-  top: var(--meter-y);
-  transform: translate(calc(0% - var(--meter-x)), calc(0% - var(--meter-y)));
-}
-.instrument {
+  grid-area: 2 / 2;
   padding: 7px 16px;
   text-align: center;
   pointer-events: none;
