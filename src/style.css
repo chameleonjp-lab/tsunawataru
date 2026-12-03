@@ -620,6 +620,7 @@ dialog input {
   }
 }
 #result {
+  grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
   isolation: isolate;
 }
@@ -636,6 +637,7 @@ dialog input {
   margin: auto;
 }
 .result-summary {
+  container-type: inline-size;
   display: flow-root;
 }
 #result-view {
@@ -674,7 +676,9 @@ dialog input {
 }
 .score.distance-value {
   font-weight: 900;
-  font-size: clamp(42px, 13vw, 58px);
+  /* Fit the formatted digits, unit and tier decoration within the card on long runs. */
+  font-size: min(clamp(42px, 13vw, 58px), calc(150cqi / (var(--score-length, 4) + 2)));
+  white-space: nowrap;
   line-height: 1.05;
 }
 .best.distance-value {

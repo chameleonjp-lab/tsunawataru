@@ -318,18 +318,23 @@ def check_sharing(browser, url):
             expect(page.locator("#" + screen).get_by_role("button", name="ランキング", exact=True)).to_be_visible()
             expect(button).to_be_in_viewport(ratio=1)
             bounds = button.bounding_box()
-            with context.expect_page() as opened:
-                button.tap(position={"x": 6, "y": bounds["height"] / 2})
-            popup = opened.value
-            popup.wait_for_url("https://x.com/intent/tweet?*")
-            intent = urlparse(popup.url)
-            assert parse_qs(intent.query)["text"][0].splitlines() == [
-                *lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
-            assert popup.evaluate("window.opener === null")
-            popup.close()
-            page.bring_to_front()
-            page.wait_for_function("!document.hidden")
-            expect(page.locator("#" + screen)).to_be_visible()
+            for activation in ("touch", "keyboard"):
+                with context.expect_page() as opened:
+                    if activation == "touch":
+                        button.tap(position={"x": 6, "y": bounds["height"] / 2})
+                    else:
+                        button.press("Enter")
+                popup = opened.value
+                popup.wait_for_url("https://x.com/intent/tweet?*")
+                intent = urlparse(popup.url)
+                assert parse_qs(intent.query)["text"][0].splitlines() == [
+                    *lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
+                assert popup.evaluate("window.opener === null")
+                popup.close()
+                page.bring_to_front()
+                page.wait_for_function("!document.hidden")
+                expect(page.locator("#" + screen)).to_be_visible()
+                expect(button).to_be_in_viewport(ratio=1)
             # An unattended ride is short. Observe its start even if tab activation delays the test process.
             page.evaluate("""() => {
                 window.startedAfterShare = false;

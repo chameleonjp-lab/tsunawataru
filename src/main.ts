@@ -166,7 +166,9 @@ function paintText() {
     const image = el<HTMLImageElement>("result-view");
     image.src = view.image;
     image.alt = ui[view.label];
-    el("total").textContent = formatDistance(state.scoreCm, lang);
+    const distance = formatDistance(state.scoreCm, lang);
+    el("total").textContent = distance;
+    result.style.setProperty("--score-length", String(distance.length));
     el("best-distance").textContent = formatDistance(best, lang);
     el("earned").textContent = earnedTitle(state.scoreCm, lang);
   }
