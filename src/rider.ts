@@ -226,5 +226,5 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
         );
     }
   }
-  return { root, pose, legs, seat, pelvis };
+  return { root, pose, legs, seat, pelvis, head };
 }

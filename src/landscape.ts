@@ -1,9 +1,39 @@
 // Paint a distant alpine panorama. The skyline deliberately stays level as the rider leans.
+import { panoramaAt } from "./progress";
+
 function noise(n: number) {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
-export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
+// Sky, horizon and land tint at each five-metre stop on the circuit.
+const colours = [
+  ["#7baeb5", "#f8c49a", "#617f79"],
+  ["#93bdd0", "#fff1cc", "#719d81"],
+  ["#56a5bb", "#e9edbf", "#42856e"],
+  ["#80c0d8", "#f7e9b5", "#5a9569"],
+  ["#80b9dc", "#e9f6ef", "#659795"],
+  ["#4a94ce", "#d4ebeb", "#4b8895"],
+  ["#669bc6", "#f0d8a8", "#86885b"],
+  ["#57a8ae", "#f5d3a3", "#9e815b"],
+  ["#bc9b95", "#ffbc83", "#9d7567"],
+  ["#a47c9f", "#ffa983", "#8a6275"],
+  ["#826d9e", "#f0ac98", "#696681"],
+  ["#586695", "#d69cb1", "#645f83"],
+  ["#343d70", "#b2a5c8", "#535571"],
+  ["#263662", "#8495bb", "#434e72"],
+  ["#172b52", "#778cba", "#344762"],
+  ["#233755", "#789b9e", "#345663"],
+  ["#3c506f", "#a9abb7", "#4e6275"],
+  ["#56677e", "#babdcc", "#606e83"],
+  ["#887d97", "#e7bcc3", "#797684"],
+  ["#9b9fac", "#fcceb9", "#7b8786"],
+];
+function paintAlps(
+  canvas: HTMLCanvasElement,
+  w: number,
+  h: number,
+  stop: number,
+) {
   const dpr = Math.min(devicePixelRatio, 1.5);
   canvas.width = w * dpr;
   canvas.height = h * dpr;
@@ -15,15 +45,17 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
   c.scale(scale, scale);
   const horizon = H * 0.5;
   const sky = c.createLinearGradient(0, 0, 0, H * 0.83);
-  sky.addColorStop(0, "#7baeb5");
-  sky.addColorStop(0.31, "#c6c4ab");
-  sky.addColorStop(0.57, "#f8c49a");
-  sky.addColorStop(0.74, "#f8d1ac");
-  sky.addColorStop(1, "#b6c2b0");
+  const [zenith, rim, land] = colours[stop];
+  sky.addColorStop(0, zenith);
+
+  sky.addColorStop(0.57, rim);
+
+  sky.addColorStop(1, land);
   c.fillStyle = sky;
   c.fillRect(0, 0, W, H);
-  const sx = W * 0.73,
-    sy = H * 0.28,
+  const phase = (stop * Math.PI) / 10;
+  const sx = W * (0.55 + 0.24 * Math.cos(phase)),
+    sy = H * (0.24 - 0.1 * Math.sin(phase)),
     R = Math.min(45, H * 0.068);
   const halo = c.createRadialGradient(sx, sy, R * 0.6, sx, sy, R * 4.5);
   halo.addColorStop(0, "#ffecafbb");
@@ -34,6 +66,13 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
   c.beginPath();
   c.arc(sx, sy, R, 0, Math.PI * 2);
   c.fill();
+  if (stop >= 12 && stop <= 16) {
+    c.fillStyle = "#eff4f7";
+    for (let i = 0; i < 70; i++) {
+      const size = 0.6 + noise(i + 31) * 1.2;
+      c.fillRect(noise(i + 5) * W, noise(i + 401) * H * 0.4, size, size);
+    }
+  }
   // Thin horizontal wisps cut across the glow.
   for (let i = 0; i < 40; i++) {
     const x = noise(i + 20) * W,
@@ -150,7 +189,7 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
     }
   }
   mountains(
-    3,
+    3 + stop * 9,
     horizon + 0.02 * H,
     H * 0.155,
     70,
@@ -160,9 +199,9 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
     "",
   );
   mountains(
-    19,
+    19 + stop * 13,
     horizon + 0.135 * H,
-    H * 0.33,
+    H * (0.28 + 0.1 * Math.cos(phase)),
     117,
     "#a1a6a2",
     "#dbc2a8",
@@ -170,11 +209,11 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
     "#f7dcbc",
   );
   mountains(
-    45,
+    45 + stop * 17,
     horizon + 0.24 * H,
     H * 0.28,
     125,
-    "#879b96",
+    land,
     "#acb3a0",
     "#7e9492",
     "#d5cbb3",
@@ -185,6 +224,54 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
   haze.addColorStop(1, "#e9cfa900");
   c.fillStyle = haze;
   c.fillRect(0, H * 0.54, W, H * 0.28);
+  // Landmarks break up the changing outline: stepped mesas, lake, and a village.
+  const lake = stop >= 4 && stop <= 6;
+  if (lake) {
+    c.fillStyle = zenith;
+    c.fillRect(0, H * 0.69, W, H * 0.18);
+    c.fillStyle = "#ffefd57a";
+    for (let i = 0; i < 90; i++) {
+      c.fillRect(
+        noise(i) * W,
+        (0.7 + noise(i + 55) * 0.12) * H,
+        5 + noise(i + 7) * 23,
+        1.6,
+      );
+    }
+  } else if (stop >= 7 && stop <= 10) {
+    for (let i = 0; i < 6; i++) {
+      const x = ((i - 0.4) * W) / 5,
+        y = (0.6 + noise(i + stop) * 0.1) * H;
+      polygon(
+        [
+          [x - 30, H],
+          [x - 9, y + 25],
+          [x, y],
+          [x + 46, y - 3],
+          [x + 54, y + 26],
+          [x + 78, H],
+        ],
+        land,
+      );
+    }
+  } else if (stop >= 12 && stop <= 16) {
+    for (let i = 0; i < 30; i++) {
+      const x = (i * W) / 29,
+        y = (0.67 + 0.06 * noise(i + stop)) * H;
+      c.fillStyle = land;
+      c.fillRect(x, y, 11, 20);
+      polygon(
+        [
+          [x - 2, y],
+          [x + 5, y - 7],
+          [x + 13, y],
+        ],
+        land,
+      );
+      c.fillStyle = "#f8d692";
+      c.fillRect(x + 3, y + 3, 2, 3);
+    }
+  }
   for (let layer = 0; layer < 4; layer++) {
     const points: number[][] = [],
       base = H * (0.76 + layer * 0.057);
@@ -193,7 +280,7 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
       const y =
         base +
         H *
-          (0.075 * Math.sin(x / (123 + layer * 19) + layer * 2.7) +
+          (0.075 * Math.sin(x / (123 + layer * 19) + layer * 2.7 + phase) +
             0.019 * Math.sin(x / 47 + layer));
       points.push([x, y]);
       const n = noise(x + 330 * layer);
@@ -211,4 +298,40 @@ export function paintAlps(canvas: HTMLCanvasElement, w: number, h: number) {
     }
     polygon([...points, [W + 5, H + 8], [-5, H + 8]], col);
   }
+  c.globalCompositeOperation = "multiply";
+  c.globalAlpha = stop >= 12 && stop <= 16 ? 0.58 : 0.16;
+  c.fillStyle = zenith;
+  c.fillRect(0, 0, W, H);
+}
+
+export function landscapeLayers(
+  first: HTMLCanvasElement,
+  second: HTMLCanvasElement,
+) {
+  const layers = [first, second];
+  let width = 0,
+    height = 0;
+  let painted = [-1, -1];
+  function show(metres: number) {
+    if (!width || !height) return;
+    const { current, next, blend } = panoramaAt(metres);
+    // Even/odd parity also matches across 19 -> 0. Only one new painting per stop.
+    for (const stop of [current, next]) {
+      const slot = stop % 2;
+      if (painted[slot] !== stop) {
+        paintAlps(layers[slot], width, height, stop);
+        painted[slot] = stop;
+      }
+    }
+    second.style.opacity = String(current % 2 === 0 ? blend : 1 - blend);
+  }
+  return {
+    show,
+    resize(w: number, h: number) {
+      if (width === w && height === h) return;
+      width = w;
+      height = h;
+      painted = [-1, -1];
+    },
+  };
 }
