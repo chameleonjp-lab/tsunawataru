@@ -130,6 +130,50 @@ def play(browser, url, mobile):
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
 
 
+def check_localized_meter(browser, url):
+    with browser.new_context(viewport={"width": 402, "height": 700}, is_mobile=True,
+                             has_touch=True, locale="ja-JP") as context:
+        context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
+        page = context.new_page()
+        page.goto(url, wait_until="networkidle")
+        widths = []
+        for lang, states in [("ja", ["走行中", "停止", "落下"]), ("ru", ["В движении", "Торможение", "Падение"])]:
+            page.select_option("#lang", lang)
+            page.locator("#settings-open").tap()
+            page.locator("#meter-x").fill("100")
+            page.locator("#meter-y").fill("100")
+            preview = page.locator("#preview-marker").evaluate("e => [e.offsetWidth, e.offsetHeight]")
+            page.locator("#settings form button").tap()
+            page.evaluate("""() => {
+              const game = document.querySelector('#game'), panel = document.querySelector('#instrument');
+              const motion = document.querySelector('#motion');
+              window.meterSamples = [];
+              const observer = new MutationObserver(() => {
+                if (game.hidden) { observer.disconnect(); return; }
+                const r = panel.getBoundingClientRect(), area = panel.parentElement.getBoundingClientRect();
+                const range = new Range();
+                range.selectNodeContents(motion);
+                const ink = range.getBoundingClientRect();
+                window.meterSamples.push({state: motion.textContent, size: [r.width, r.height],
+                  lines: range.getClientRects().length, fits: ink.left >= r.left && ink.right <= r.right,
+                  rightGap: area.right - r.right, bottomGap: area.bottom - r.bottom});
+              });
+              observer.observe(game, {attributes: true, attributeFilter: ['hidden']});
+              observer.observe(motion, {childList: true});
+            }""")
+            page.locator("#start").tap()
+            expect(page.locator("#result")).to_be_visible(timeout=40_000)
+            samples = page.evaluate("window.meterSamples")
+            assert list(dict.fromkeys(s["state"] for s in samples)) == states, samples
+            for s in samples:
+                assert s["lines"] == 1 and s["fits"] and s["size"] == samples[0]["size"], s
+                assert abs(s["rightGap"]) <= 0.05 and abs(s["bottomGap"]) <= 0.05, s
+                assert all(abs(a - b) <= 0.5 for a, b in zip(s["size"], preview)), (s, preview)
+            widths.append(preview[0])
+            page.locator("#back").tap()
+        assert widths[1] > widths[0], widths
+
+
 def check_preview_geometry(browser, url):
     with browser.new_context(viewport={"width": 402, "height": 874}, is_mobile=True,
                              has_touch=True, locale="de-DE") as context:
@@ -434,6 +478,7 @@ def main():
                     for mobile in (True, False):
                         play(browser, url, mobile)
                     check_preview_geometry(browser, url)
+                    check_localized_meter(browser, url)
                     check_interrupted_preview(browser, url)
                     retry_broken_model(browser, url)
                     check_sharing(browser, url)

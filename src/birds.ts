@@ -1,8 +1,4 @@
-import { STEP } from "./physics";
-
-const gatherTicks = Math.round(0.75 / STEP);
-const revealTick = gatherTicks + Math.round(2 / STEP);
-const endTick = revealTick + Math.round(0.65 / STEP);
+import { STEP, flockGather as gatherTicks, flockReveal as revealTick, flockEnd as endTick } from "./physics";
 const tau = Math.PI * 2;
 
 function noise(seed: number) {
@@ -43,17 +39,19 @@ function silhouette(ctx: CanvasRenderingContext2D, size: number, beat: number) {
   ctx.fill();
 }
 export function birdShadows(canvas: HTMLCanvasElement, meter: HTMLElement) {
-  let start: number | null = null;
+  let currentStage = 0;
   let birds: ReturnType<typeof flock> = [];
   function clear() {
-    start = null;
+    currentStage = 0;
     canvas.hidden = true;
     meter.classList.remove("obscured");
   }
-  function draw(tick: number) {
-    if (start === null) return;
-    const elapsed = tick - start;
-    if (elapsed >= endTick) { clear(); return; }
+  function draw(elapsed: number, stage: number) {
+    if (elapsed < 0 || elapsed >= endTick) {
+      if (currentStage) clear();
+      return;
+    }
+    if (stage !== currentStage) { currentStage = stage; birds = flock(stage); }
     canvas.hidden = false;
     meter.classList.toggle("obscured", elapsed >= gatherTicks && elapsed < revealTick);
 
@@ -90,7 +88,6 @@ export function birdShadows(canvas: HTMLCanvasElement, meter: HTMLElement) {
     }
   }
   return {
-    gather(tick: number, stage: number) { start = tick; birds = flock(stage); },
     draw,
     clear,
   };

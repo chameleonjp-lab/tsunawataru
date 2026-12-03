@@ -185,6 +185,13 @@ export function makeScene(
     return true;
   }
   let lastDistance = 0;
+  const mouthPoint = v();
+  function projectMouth() {
+    if (!rig) return;
+    rig.mouth.getWorldPosition(mouthPoint).project(camera);
+    return { x: (1 + mouthPoint.x) * canvas.clientWidth / 2,
+      y: (1 - mouthPoint.y) * canvas.clientHeight / 2 };
+  }
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -218,6 +225,7 @@ export function makeScene(
     resize,
     draw,
     drawPreview,
+    projectMouth,
     setView(value: typeof cameraView) { cameraView = value; view(lastScreen === "home"); },
     isContextLost: () => renderer.getContext().isContextLost(),
     async prepare() {

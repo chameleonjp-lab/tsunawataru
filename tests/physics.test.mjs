@@ -7,6 +7,7 @@ import {
   Clock,
   STEP,
   tuning,
+  advanceHazards,
 } from "../src/physics.ts";
 test("eight directions preserve signs, strength and momentum in both orientations", () => {
   for (const [w, h] of [
@@ -153,6 +154,14 @@ test("wind starts at 150 m and every 65 m afterward, with 180 fixed steps and no
     assert.equal(s.windTicks, 0);
     step(s);
     assert.ok(s.scoreCm >= mark * 100);
+    if (mark === 150) {
+      assert.equal(s.flockAge, 0);
+      for (let i = 0; i < 285; i++) {
+        assert.equal(s.windTicks, 0);
+        Object.assign(s, { roll: 0, pitch: 0.2, rollRate: 0, pitchRate: 0 });
+        step(s);
+      }
+    }
     assert.equal(s.windTicks, 180);
     const direction = s.windDirection;
     assert.equal(Math.sign(direction.x), [0, 1, -1, -1][index]);
@@ -191,4 +200,33 @@ test("wind pushes over time, halves tap impulses and lets the rider carry moment
   step(afterTap, [tap]);
   assert.ok(after.roll > 0.10);
   assert.ok(Math.abs(afterTap.rollRate - after.rollRate - (normalTap.rollRate - normal.rollRate)) < 1e-12);
+});
+
+
+test("only outward gravity is 20% stronger without a flock or wind", () => {
+  for (const sign of [-1, 1]) {
+    const base = { ...newRun(), mode: "brake", roll: sign * 0.1, pitch: -sign * 0.08 };
+    for (const flockAge of [0, 45, 164, 203]) {
+      const normal = { ...base }, birds = { ...base, flockAge };
+      step(normal); step(birds);
+      for (const key of ["rollRate", "pitchRate"]) {
+        assert.ok(Math.abs(normal[key] - birds[key] * 1.2) < 1e-12);
+      }
+    }
+    const quiet = { ...base, flockAge: 204 }, open = { ...base };
+    step(quiet); step(open);
+    assert.equal(open.rollRate, quiet.rollRate);
+  }
+});
+
+test("a gust due after the meter reappears waits only the remaining interval", () => {
+  const s = { ...newRun(), scoreCm: 60500, flockAge: 220 };
+  advanceHazards(s, 60499); // 150 + 7 × 65, five metres past the birds at 600 m.
+  assert.equal(s.pendingWind, 7);
+  for (let t = 221; t < 285; t++) {
+    assert.equal(s.windTicks, 0);
+    advanceHazards(s, s.scoreCm);
+  }
+  assert.equal(s.windTicks, 180);
+  assert.equal(s.pendingWind, -1);
 });

@@ -32,6 +32,8 @@ const firstWindCm = 15_000;
 const windSpacingCm = 6_500;
 export const windDurationTicks = Math.round(3 / STEP);
 const windAcceleration = 0.24;
+export const flockGather = 45, flockReveal = flockGather + 120, flockEnd = flockReveal + 39;
+const windAllowed = flockReveal + 120;
 
 export type Mode = "ride" | "brake" | "fall";
 export function newRun() {
@@ -53,9 +55,33 @@ export function newRun() {
     fallTime: 0,
     windTicks: 0,
     windDirection: windDirections[0],
+    pendingWind: -1,
+    pendingFlock: 0,
+    flockStage: 0,
+    flockAge: -1,
   };
 }
 export type Run = ReturnType<typeof newRun>;
+
+// One simulation clock owns bird visibility, wind force and the post-reveal interval.
+export function advanceHazards(s: Run, previousCm: number) {
+  if (s.windTicks > 0) s.windTicks--;
+  if (s.flockAge >= 0 && ++s.flockAge >= windAllowed) s.flockAge = -1;
+  const flockStage = Math.floor(s.scoreCm / 5_000);
+  if (flockStage >= 2 && previousCm < flockStage * 5_000) s.pendingFlock = flockStage;
+  const windStage = Math.floor((s.scoreCm - firstWindCm) / windSpacingCm);
+  if (windStage >= 0 && previousCm < firstWindCm + windStage * windSpacingCm) s.pendingWind = windStage;
+  if (s.windTicks || s.flockAge >= 0) return;
+  if (s.pendingFlock) {
+    s.flockStage = s.pendingFlock;
+    s.pendingFlock = 0;
+    s.flockAge = 0;
+  } else if (s.pendingWind >= 0) {
+    s.windDirection = windDirections[s.pendingWind % windDirections.length];
+    s.pendingWind = -1;
+    s.windTicks = windDurationTicks;
+  }
+}
 // Viewed along the rope, the tyre's centreline projects to a tilted segment.
 // Its lower end and the rope axis are one tube radius + one rope radius apart at contact.
 export function tyreContact(roll: number, pitch: number, lateral: number) {
@@ -101,12 +127,12 @@ export function step(s: Run, taps: readonly Direction[] = []) {
     }
   }
   if (inWind) {
-    s.windTicks--;
     s.rollRate += windAcceleration * s.windDirection.x * STEP;
     s.pitchRate += windAcceleration * s.windDirection.forward * STEP;
   }
   const gravityTorque =
-    (tuning.mass * tuning.gravity * tuning.height) / tuning.rotationalInertia;
+    (tuning.mass * tuning.gravity * tuning.height) / tuning.rotationalInertia *
+    (inWind || (s.flockAge >= 0 && s.flockAge < flockEnd) ? 1 : 1.2);
   const pedalLoad = s.mode === "ride" ? 1 : 0;
   s.rollRate +=
     (gravityTorque * Math.sin(s.roll) -
@@ -163,13 +189,7 @@ export function step(s: Run, taps: readonly Direction[] = []) {
   s.distance = Math.max(s.distance, s.origin + s.local);
   const previousCm = s.scoreCm;
   s.scoreCm = Math.floor(s.distance * 100);
-  if (s.scoreCm >= firstWindCm) {
-    const stage = Math.floor((s.scoreCm - firstWindCm) / windSpacingCm);
-    if (previousCm < firstWindCm + stage * windSpacingCm) {
-      s.windDirection = windDirections[stage % windDirections.length];
-      s.windTicks = windDurationTicks;
-    }
-  }
+  advanceHazards(s, previousCm);
   s.wheel += advance / tuning.radius;
 }
 export type TimedTap = { at: number; dir: Direction };
