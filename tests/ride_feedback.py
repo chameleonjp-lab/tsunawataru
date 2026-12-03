@@ -2,6 +2,7 @@
 import argparse
 from playwright.sync_api import expect, sync_playwright
 from settings_checks import check_settings, check_meter_drag
+from wind_checks import check_wind
 
 args = argparse.ArgumentParser()
 args.add_argument("--url", required=True)
@@ -99,6 +100,35 @@ def exercise(browser, width, height, touch, timing=False):
         assert signs == [[1, 1], [1, -1], [-1, -1], [-1, 1]], signs
 
         if timing:
+            ring = page.locator("#gauge .ring")
+            gauge = page.locator("#gauge")
+            for cm, count in [(49999, 12), (50000, 6), (99999, 6), (100000, 0)]:
+                page.evaluate("cm => window.heldCm=cm", cm)
+                page.evaluate("ticks(1)")
+                actual = ring.evaluate("""e => {
+                  if (e.parentElement.classList.contains('no-ring') && getComputedStyle(e).visibility === 'hidden') return 0;
+                  const c = e.querySelector('circle'), pattern = getComputedStyle(c).strokeDasharray;
+                  return c.pathLength.baseVal / pattern.split(',').reduce((n,v) => n + parseFloat(v), 0);
+                }""")
+                assert actual == count, (cm, actual)
+            rim_hidden = lambda: gauge.evaluate(
+                "e => getComputedStyle(e).borderTopColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(e).boxShadow === 'none'")
+            for cm in (149999, 150000):
+                page.evaluate("cm => window.heldCm=cm", cm)
+                page.evaluate("ticks(1)")
+                assert not rim_hidden()
+            page.evaluate("ticks(59)")
+            assert not rim_hidden()
+            page.evaluate("ticks(1)")
+            assert rim_hidden()
+            page.locator("#pause").click()
+            page.wait_for_timeout(1100)
+            assert rim_hidden()
+            page.locator("#resume").click()
+            page.evaluate("ticks(59)")
+            assert rim_hidden()
+            page.evaluate("ticks(1)")
+            assert not rim_hidden()
             hidden = lambda: page.locator("#dot").evaluate("e => e.hidden")
             page.evaluate("heldCm = 99999")
             page.evaluate("ticks(35)")
@@ -127,7 +157,8 @@ def exercise(browser, width, height, touch, timing=False):
             }""")
             expect(page.locator("#result")).to_be_visible()
             page.locator("#again").click()
-            assert not hidden()
+            assert not hidden() and not rim_hidden()
+            assert not gauge.evaluate("e => e.matches('.no-ring, .half-ring, .wind-active')")
             page.evaluate("checks.checkFlail()")
         assert not errors, errors
 
@@ -140,4 +171,5 @@ with sync_playwright() as p:
         print(f"{w}x{h} {'touch' if touch else 'mouse'} passed", flush=True)
     check_settings(browser, options.url, hold_distance)
     check_meter_drag(browser, options.url)
+    check_wind(browser, options.url)
     browser.close()

@@ -1,6 +1,6 @@
 // Loaded by the test page only. Advance the real simulation clock by an exact
 // number of ticks on demand and observe the camera used by the real scene.
-import { PerspectiveCamera, Vector3 } from "three";
+import { PerspectiveCamera, Scene, Vector3 } from "three";
 import { Clock, STEP, newRun } from "../src/physics";
 import { loadRig } from "../src/scene";
 
@@ -23,6 +23,14 @@ export function observeRide() {
   PerspectiveCamera.prototype.updateProjectionMatrix = function () {
     project.call(this);
     window.rideCamera = this;
+  };
+}
+
+export function observeWind() {
+  const afterRender = Scene.prototype.onAfterRender;
+  Scene.prototype.onAfterRender = function (...args) {
+    afterRender.apply(this, args);
+    window.gustMesh = this.getObjectByName("GustParticles");
   };
 }
 

@@ -1,5 +1,5 @@
 import "./style.css";
-import { Clock, STEP, direction, step, newRun, type Run } from "./physics";
+import { Clock, STEP, direction, step, newRun, windDurationTicks, type Run } from "./physics";
 import { languages, resolveLang, type Lang } from "./i18n";
 import { makeScene, readView } from "./scene";
 import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
@@ -213,6 +213,7 @@ async function begin() {
     prev = { ...state };
     clock = new Clock();
     blinkStart = 0;
+    rimBlinkStart = 0;
     paintGauge(state);
     paused = false;
     el("paused").hidden = true;
@@ -253,9 +254,24 @@ function blinkTicks(cm: number) {
   if (cm >= 100_000) return Math.round(0.2 / STEP);
   return 0;
 }
-const dot = el("dot");
-let blinkStart = 0;
+const dot = el("dot"), gauge = el("gauge"), windArrow = el("wind-arrow");
+let blinkStart = 0, rimBlinkStart = 0;
+const rimBlinkCm = 150_000;
 function paintGauge(shown: Run) {
+  const cm = shown.scoreCm;
+  gauge.classList.toggle("half-ring", cm >= 50_000 && cm < 100_000);
+  gauge.classList.toggle("no-ring", cm >= 100_000);
+  const rimSeconds = Math.floor((clock.tick - rimBlinkStart) * STEP);
+  gauge.classList.toggle("rim-off", cm >= rimBlinkCm && rimSeconds % 2 === 1);
+  const windy = shown.windTicks > 0 && shown.mode !== "fall";
+  windArrow.toggleAttribute("hidden", !windy);
+  gauge.classList.toggle("wind-active", windy);
+  gauge.classList.toggle("wind-lit", windy && Math.floor((windDurationTicks - shown.windTicks) / 24) % 2 === 0);
+  if (windy) {
+    // The arrow starts pointing forward (screen up) and turns toward the push.
+    const angle = Math.atan2(shown.windDirection.x, shown.windDirection.forward);
+    windArrow.style.transform = `rotate(${angle}rad)`;
+  }
   const period = blinkTicks(shown.scoreCm);
   dot.hidden = period > 0 && Math.floor((clock.tick - blinkStart) / period) % 2 === 1;
   dot.style.transform = `translate(${Math.tanh(shown.roll * 4) * 18}px, ${-Math.tanh(shown.pitch * 4) * 18}px)`;
@@ -270,9 +286,12 @@ function frame(now: number) {
   clock.advance((now - last) / 1000, (taps) => {
     prev = { ...state };
     step(state, taps);
-    if (Math.floor(state.scoreCm / 15_000) > Math.floor(prev.scoreCm / 15_000)) {
-      birds.gather(clock.tick, Math.floor(state.scoreCm / 15_000));
+    const flockIntervalCm = 5_000;
+    const flockMark = Math.floor(state.scoreCm / flockIntervalCm);
+    if (state.scoreCm >= 10_000 && prev.scoreCm < flockMark * flockIntervalCm) {
+      birds.gather(clock.tick, flockMark);
     }
+    if (prev.scoreCm < rimBlinkCm && state.scoreCm >= rimBlinkCm) rimBlinkStart = clock.tick;
     if (blinkTicks(prev.scoreCm) !== blinkTicks(state.scoreCm)) blinkStart = clock.tick;
     if (prev.mode !== "fall" && state.mode === "fall") saveRun();
   });
