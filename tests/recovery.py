@@ -1,6 +1,6 @@
 """Regression checks for riding, interrupting a run, and retrying a stalled model."""
 import argparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", default="http://localhost:5173/tsunawataru/")
@@ -62,11 +62,22 @@ with sync_playwright() as p:
     page.set_viewport_size({"width":700,"height":402})
     pending = []
     page.route("**/rider-low.glb", lambda route: pending.append(route))
-    page.reload(wait_until="domcontentloaded")
-    page.click("#start")
-    page.wait_for_selector("#start:disabled")
-    page.wait_for_selector("#start:enabled", timeout=22_000)
-    assert pending and "再試行" in page.locator("#load").inner_text()
+    # Freeze time before this document starts loading its models.
+    page.clock.install(time="2025-01-01T00:00:00Z")
+    page.clock.pause_at("2025-01-01T01:00:00Z")
+    with page.expect_request("**/rider-low.glb"):
+        page.reload(wait_until="domcontentloaded")
+    start = page.locator("#start")
+    box = start.bounding_box()
+    page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    expect(start).to_be_disabled()
+    page.clock.fast_forward(14_999)
+    expect(start).to_be_disabled()
+    page.clock.fast_forward(1)
+    expect(start).to_be_enabled()
+    expect(page.locator("#load")).to_contain_text("再試行")
+    assert pending
+    page.clock.resume()
     for route in pending:
         route.abort()
     page.unroute("**/rider-low.glb")

@@ -10,6 +10,9 @@ concurrency:
   group: tsunawataru-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  PLAYWRIGHT_VERSION: '1.62.0'
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,17 +23,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Check tyre contact, fall records, graphics recovery and load retries
-        run: |
-          python3 -m venv "$RUNNER_TEMP/tsunawataru-recovery"
-          "$RUNNER_TEMP/tsunawataru-recovery/bin/python" -m pip install --disable-pip-version-check playwright==1.56.0
-          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:5173/tsunawataru/ -o /dev/null
-          "$RUNNER_TEMP/tsunawataru-recovery/bin/python" tests/recovery.py --url http://127.0.0.1:5173/tsunawataru/ --executable "$(command -v google-chrome)"
-          "$RUNNER_TEMP/tsunawataru-recovery/bin/python" tests/milestones.py --url http://127.0.0.1:5173/tsunawataru/ --executable "$(command -v google-chrome)"
-          "$RUNNER_TEMP/tsunawataru-recovery/bin/python" tests/ride_feedback.py --url http://127.0.0.1:5173/tsunawataru/ --executable "$(command -v google-chrome)"
       - run: npm test
       - run: npm run build
       - name: Check the build and deliberately broken models, page assets and audio
@@ -41,10 +33,41 @@ jobs:
         with:
           path: dist
 
+  source-checks:
+    name: Check gameplay in Chrome
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check "playwright==$PLAYWRIGHT_VERSION"
+      - name: Start the development server
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:5173/tsunawataru/ -o /dev/null || { cat "$RUNNER_TEMP/vite.log"; exit 1; }
+      - name: Check tyre contact and recovery
+        run: python tests/recovery.py --url "$GAME_URL" --executable "$(command -v google-chrome)"
+      - name: Check score milestones and translations
+        run: python tests/milestones.py --url "$GAME_URL" --executable "$(command -v google-chrome)"
+      - name: Check ride controls, camera, sound and wind
+        run: python tests/ride_feedback.py --url "$GAME_URL" --executable "$(command -v google-chrome)"
+    env:
+      GAME_URL: http://127.0.0.1:5173/tsunawataru/
+
   play:
     name: Play the Pages package (${{ matrix.browser }})
     needs: build
     runs-on: ubuntu-24.04
+    # Bundled browsers and OS libraries match the Python driver installed below.
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d
+      options: --init --shm-size=1g
     strategy:
       fail-fast: false
       matrix:
@@ -63,16 +86,12 @@ jobs:
           mkdir dist
           tar -xf package/artifact.tar -C dist
           test "$(cat dist/revision.txt)" = "$GITHUB_SHA"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install --disable-pip-version-check playwright==1.56.0
-      - run: python -m playwright install --with-deps "$BROWSER"
+      - run: python -m pip install --disable-pip-version-check "playwright==$PLAYWRIGHT_VERSION"
       - name: Play on mobile and desktop and recover from a broken model
-        run: xvfb-run -a python tests/release.py --browser "$BROWSER"
+        run: xvfb-run -a python -u tests/release.py --browser "$BROWSER"
 
   publish:
-    needs: play
+    needs: [source-checks, play]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -111,6 +130,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --disable-pip-version-check playwright==1.56.0
+      - run: python -m pip install --disable-pip-version-check "playwright==$PLAYWRIGHT_VERSION"
       - name: Open the game, finish a run, and replay on the public site
         run: python tests/release.py --url "$SITE_URL" --executable "$(command -v google-chrome)"
