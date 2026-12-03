@@ -1,6 +1,7 @@
 import { earnedTitle } from "./progress";
 import { rideWords } from "./ride-text";
 import { fanfare } from "./feedback";
+import { STEP, type Run } from "./physics";
 import type { Lang } from "./i18n";
 
 // Each filled cell contributes one soft droplet to the silhouette of a raised thumb.
@@ -28,37 +29,48 @@ function cloudStamp() {
 
 export function rideRewards(notice: HTMLElement, canvas: HTMLCanvasElement) {
   const stamp = cloudStamp();
-  let record = 0, near = false, exceeded = false, cloudTick = -1000;
-  const notices: string[] = [];
-  let until = 0;
+  let record = 0, near = false, exceeded = false, celebrate = false;
+  let noticeTicks = 0, cloudAge = Infinity;
+  const titles: string[] = [];
   function reset(best: number) {
     record = best;
-    near = exceeded = false;
-    cloudTick = -1000;
-    notices.length = until = 0;
+    near = exceeded = celebrate = false;
+    cloudAge = Infinity;
+    noticeTicks = 0;
+    titles.length = 0;
     notice.hidden = canvas.hidden = true;
   }
-  function update(previous: number, cm: number, tick: number, lang: Lang) {
-    if (Math.floor(cm / 2000) > Math.floor(previous / 2000)) notices.push(earnedTitle(cm, lang));
-    if (record && !near && cm >= record - Math.min(1000, record * 0.1) && cm <= record) {
-      near = true;
-      notices.push(rideWords[lang][2]);
-    }
+  function announce(message: string) {
+    notice.textContent = message;
+    notice.hidden = false;
+    noticeTicks = 120;
+  }
+  function update(previous: number, state: Run, lang: Lang) {
+    const cm = state.scoreCm;
+    if (Math.floor(cm / 2000) > Math.floor(previous / 2000)) titles.push(earnedTitle(cm, lang));
     if (record && !exceeded && cm > record) {
-      exceeded = true;
-      notices.unshift(rideWords[lang][3]);
-      cloudTick = tick;
+      exceeded = celebrate = true;
       fanfare();
     }
-    if (tick >= until) {
-      const next = notices.shift();
-      notice.hidden = !next;
-      if (next) { notice.textContent = next; until = tick + 120; }
+    if (state.mode !== "fall" && state.darkTicks) return;
+    // Advance only while the clouds are visible. Finish their flight if the rider falls.
+    cloudAge += STEP * (state.mode === "fall" ? 2.4 : 1);
+    if (celebrate) {
+      celebrate = false;
+      cloudAge = 0;
+      announce(rideWords[lang][3]);
+    } else if (record && !near && !exceeded && cm >= record - Math.min(1000, record * 0.1)) {
+      near = true;
+      announce(rideWords[lang][2]);
+    } else if (--noticeTicks <= 0) {
+      const title = titles.shift();
+      if (title) announce(title);
+      else notice.hidden = true;
     }
   }
-  function draw(tick: number, dark: boolean) {
-    const age = (tick - cloudTick) / 60;
-    canvas.hidden = dark || age < 0 || age > 3.4;
+  function draw(dark: boolean) {
+    const age = cloudAge;
+    canvas.hidden = dark || age > 3.4;
     if (canvas.hidden) return;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

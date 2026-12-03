@@ -23,6 +23,11 @@ def hold_distance(route):
         s.scoreCm = window.heldCm;
         advanceHazards(s, previousCm);
         s.distance = s.scoreCm / 100;
+        if (window.releaseRider) {
+          delete window.heldCm;
+          s.mode = "fall";
+          s.fallTime = 1.6;
+        }
         return;
       }""", 1)
     route.fulfill(response=response, body=source)
@@ -166,6 +171,48 @@ def exercise(browser, width, height, touch, timing=False):
             page.evaluate("checks.checkFlail()")
         assert not errors, errors
 
+def check_record_feedback(browser):
+    with browser.new_context(viewport={"width": 402, "height": 700}, locale="ja") as ctx:
+        ctx.route("**/src/physics.ts*", hold_distance)
+        page = ctx.new_page()
+        returning_player(page)
+        page.add_init_script("""localStorage.setItem('tsunawataru.v1.bestCm', '2000');
+          window.inputs=[]; window.heldCm=0; window.fanfareNotes=[];
+          const create=AudioContext.prototype.createOscillator;
+          AudioContext.prototype.createOscillator=function() {
+            const tone=create.call(this), start=tone.start.bind(tone), stop=tone.stop.bind(tone);
+            tone.start=t=>{tone.began=t;start(t)};
+            tone.stop=t=>{if(tone.type==='triangle' && t!==undefined) fanfareNotes.push([tone.began,t]);stop(t)};
+            return tone;
+          };""")
+        page.goto(options.url, wait_until="networkidle")
+        page.evaluate("async ()=>(await import('./tests/ride-checks.js')).observeRide()")
+        page.locator("#start").click()
+        expect(page.locator("#game")).to_be_visible()
+        notice = page.locator("#ride-notice")
+        page.evaluate("async()=>{heldCm=1800; await ticks(1)}")
+        expect(notice).to_have_text("もうすぐ自己ベスト！")
+        page.evaluate("async()=>{heldCm=2000; await ticks(1)}")
+        expect(page.locator("#best-clouds")).to_be_hidden()
+        page.evaluate("async()=>{heldCm=2001; await ticks(1)}")
+        expect(notice).to_have_text("自己ベスト更新！")
+        expect(page.locator("#best-clouds")).to_be_visible()
+        assert page.evaluate("fanfareNotes.length===3")
+        page.evaluate("ticks(120)")
+        expect(notice).to_have_text("朝露の一輪乗り")
+        page.evaluate("async()=>{window.releaseRider=true; await ticks(1)}")
+        expect(page.locator(".resultcard.record")).to_be_visible()
+        notes = page.evaluate("fanfareNotes.slice(3)")
+        assert len(notes) == 8 and abs(notes[-1][1] - notes[0][0] - 4) < 0.02, notes
+        page.evaluate("window.heldCm=2001")
+        page.locator("#again").click()
+        page.evaluate("ticks(1)")
+        expect(page.locator("#result")).to_be_visible()
+        assert not page.locator(".resultcard.record").count()
+        assert page.evaluate("fanfareNotes.length===11")
+    print("Best approach, tie, immediate record, queued title, trophy and 4 s fanfare passed")
+
+
 with sync_playwright() as p:
     flags = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if options.browser == "chromium" else []
     browser = getattr(p, options.browser).launch(executable_path=options.executable, args=flags)
@@ -173,6 +220,7 @@ with sync_playwright() as p:
                         (1180, 820, True), (1440, 900, False)]:
         exercise(browser, w, h, touch, timing=(h == 700))
         print(f"{w}x{h} {'touch' if touch else 'mouse'} passed", flush=True)
+    check_record_feedback(browser)
     check_settings(browser, options.url, hold_distance)
     check_meter_drag(browser, options.url)
     check_wind(browser, options.url)

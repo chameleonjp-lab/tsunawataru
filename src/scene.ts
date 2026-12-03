@@ -182,7 +182,7 @@ export function makeScene(
     return true;
   }
   let lastDistance = 0;
-  const mouthPoint = v();
+  const mouthPoint = v(), fallFocus = v();
   function projectMouth() {
     if (!rig) return;
     rig.mouth.getWorldPosition(mouthPoint).project(camera);
@@ -212,7 +212,12 @@ export function makeScene(
     rig.pose(falling ? { ...s, fallTime } : s);
     if (falling) {
       setRideCamera(camera);
-      camera.position.y -= 3.5 * fallTime * fallTime;
+      rig.pelvis.getWorldPosition(fallFocus);
+      // Keep the falling body and the rope together in a narrow portrait frame.
+      const follow = T.MathUtils.smoothstep(fallTime, 0, 0.32);
+      camera.position.x += fallFocus.x * 0.75 * follow;
+      camera.position.z += fallFocus.z * 0.65 * follow;
+      camera.position.y -= 4.1 * fallTime * fallTime;
     }
     const d = s.distance;
     lastDistance = d;

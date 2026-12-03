@@ -161,10 +161,11 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
     const tap = Math.max(0, 1 - (s.elapsedTicks - s.lastTapTick) / 17);
     const side = tap * s.lastTap.x * 0.22;
     const forward = tap * s.lastTap.forward * 0.19;
+    const pivot = body.worldToLocal(point(pelvis));
     hips.rotateZ(side * 0.45);
     hips.rotateX(forward * 0.45);
     // Keep the seat contact fixed when the pelvis turns.
-    rider.position.add(body.worldToLocal(point(seat)).sub(body.worldToLocal(point(pelvis))).multiplyScalar(t === 0 ? 1 : 0));
+    rider.position.add(pivot.sub(body.worldToLocal(point(pelvis))));
     const alarm = s.brakeTicks > 0 || Math.hypot(s.roll, s.pitch) > 0.15 ? 1 : 0;
     const flutter = alarm * Math.sin(s.elapsedTicks * 0.20) * 0.15;
     spine.rotateZ(s.roll * 0.18 + side);

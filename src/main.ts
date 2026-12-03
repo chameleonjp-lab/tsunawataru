@@ -330,7 +330,7 @@ function frame(now: number) {
     if (state.mode === "brake" && (state.brakeTicks === 1 || state.brakeTicks % 120 === 0)) {
       cry = (cry + 1 + Math.floor(Math.random() * (cries.length - 1))) % cries.length;
     }
-    if (state.mode !== "fall") rewards.update(prev.scoreCm, state.scoreCm, clock.tick, lang);
+    rewards.update(prev.scoreCm, state, lang);
     if (prev.mode !== "fall" && state.mode === "fall") saveRun();
     if (!lessonSeen && lesson.show(state, rideWords[lang][0])) {
       stopMusic();
@@ -368,7 +368,7 @@ function drawHazards() {
   const hidden = state.flockAge >= flockGather && state.flockAge < flockReveal;
   const dark = riding && state.darkTicks > 0;
   document.body.classList.toggle("blackout", dark);
-  rewards.draw(clock.tick, dark);
+  rewards.draw(dark);
   const message = dark ? rideWords[lang][1] : hidden ? birdMessage[lang] : state.mode === "brake" ? cries[cry] : undefined;
   if (riding && !paused && message) speak(message, scene?.projectMouth());
   else speak();

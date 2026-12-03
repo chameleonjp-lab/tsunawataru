@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   newRun,
+  startingLean,
   step,
   direction,
   Clock,
@@ -239,4 +240,13 @@ test("a rider can cross the former first gust with at most four corrections per 
     step(s, i % 15 === 0 && n > 0.09 ? [{x: -x / n, forward: -y / n}] : []);
   }
   assert.ok(s.distance > 200, String(s.distance));
+});
+
+test("all sampled starting directions give a five-second introduction and eventually fall unaided", () => {
+  for (let angle = 0; angle < 360; angle += 5) for (const degrees of [1.5, 2, 2.5]) {
+    const s = { ...newRun(), ...startingLean(angle * Math.PI / 180, degrees * Math.PI / 180) };
+    for (let i = 0; i < 900 && s.mode !== "fall"; i++) step(s);
+    assert.equal(s.mode, "fall");
+    assert.ok(s.elapsedTicks * STEP >= 5);
+  }
 });
