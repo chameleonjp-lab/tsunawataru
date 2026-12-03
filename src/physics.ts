@@ -73,9 +73,17 @@ export function step(s: Run, taps: readonly Direction[] = []) {
     s.fallTime += STEP;
     return;
   }
-  for (const tap of taps) {
-    s.rollRate += tuning.impulse * tap.x;
-    s.pitchRate += tuning.impulse * tap.forward;
+  if (taps.length) {
+    const stage = Math.floor(s.scoreCm / 10_000);
+    const impulse = tuning.impulse * (1.1 ** stage);
+    if (!Number.isFinite(impulse)) {
+      s.mode = "fall";
+      return;
+    }
+    for (const tap of taps) {
+      s.rollRate += impulse * tap.x;
+      s.pitchRate += impulse * tap.forward;
+    }
   }
   const gravityTorque =
     (tuning.mass * tuning.gravity * tuning.height) / tuning.rotationalInertia;
@@ -92,6 +100,11 @@ export function step(s: Run, taps: readonly Direction[] = []) {
     STEP;
   s.roll += s.rollRate * STEP;
   s.pitch += s.pitchRate * STEP;
+  // A powerful tap can pass the fall angle within one tick, even completing a turn.
+  if (Math.abs(s.roll) >= tuning.fallAngle || Math.abs(s.pitch) >= tuning.fallAngle) {
+    s.mode = "fall";
+    return;
+  }
   const angle = Math.acos(Math.min(1, Math.cos(s.pitch) * Math.cos(s.roll)));
   const rate = Math.hypot(s.rollRate, s.pitchRate);
   const lateralLoad = tuning.gravity * Math.sin(s.roll);

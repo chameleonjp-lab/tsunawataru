@@ -39,6 +39,18 @@ test("eight directions preserve signs, strength and momentum in both orientation
         assert.ok(Math.hypot(right.roll, right.pitch) > 0.04);
       }
 });
+test("each completed 100 m compounds both components of a tap and a new run resets it", () => {
+  for (const [cm, factor] of [[0, 1], [9999, 1], [10000, 1.1], [19999, 1.1], [20000, 1.21], [30000, 1.331]]) {
+    const start = { ...newRun(), scoreCm: cm, distance: cm / 100 };
+    const neutral = { ...start }, tapped = { ...start };
+    step(neutral);
+    step(tapped, [{ x: 0.6, forward: -0.8 }]);
+    const change = tuning.impulse * factor * (1 - tuning.damping * STEP);
+    assert.ok(Math.abs(tapped.rollRate - neutral.rollRate - change * 0.6) < 1e-12);
+    assert.ok(Math.abs(tapped.pitchRate - neutral.pitchRate + change * 0.8) < 1e-12);
+  }
+  assert.equal(newRun().scoreCm, 0);
+});
 test("braking freezes travel and pedals; eight stable steps are needed to restart", () => {
   const s = { ...newRun(), pitch: 0.19 };
   step(s);

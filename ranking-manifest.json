@@ -1,0 +1,53 @@
+{
+  "schema_version": "chameleonjp-ranking-manifest-v1",
+  "game_id": "tsunawataru",
+  "title": "ツナワタル",
+  "description": "一輪車で空の綱渡り。姿勢を戻しながら渡った距離を競います。",
+  "share_text": "ツナワタル",
+  "canonical_url": "https://chameleonjp-lab.github.io/tsunawataru/",
+  "release_date": "2026-12-03",
+  "client_version": "rope-1",
+  "submission_mode": "verified",
+  "lab": {
+    "representative_slug": "tsunawataru"
+  },
+  "player_name": {
+    "required_before_start": false,
+    "min_length": 1,
+    "max_length": 20,
+    "storage_key": "tsunawataru.v1.name",
+    "required_for_ranking": true
+  },
+  "play_count": {
+    "count_at": "start",
+    "rpc": "tsunawataru_start_v1",
+    "idempotency": true
+  },
+  "submission": {
+    "rpc": "tsunawataru_finish_v1",
+    "automatic": true,
+    "idempotency": true,
+    "timeout_ms": 8000
+  },
+  "ranking_entries": [
+    {
+      "mode_id": "normal",
+      "game_slug": "tsunawataru",
+      "title": "ツナワタル",
+      "display_order": 72,
+      "top_ranking_type": "best",
+      "score_order": "desc",
+      "score_unit": "m",
+      "score_scale": 100,
+      "score_decimals": 2,
+      "score_label": "渡った距離",
+      "first_score_label": "初回の距離",
+      "best_score_label": "自己ベスト",
+      "score_min": 0,
+      "score_max": 100000000,
+      "ranked_results": [
+        "fall"
+      ]
+    }
+  ]
+}

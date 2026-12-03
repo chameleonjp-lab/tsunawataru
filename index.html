@@ -11,6 +11,7 @@
       name="description"
       content="一輪車で空の綱渡り。倒れそうな方向の反対側をタップして、渡った距離を競う3Dブラウザゲーム。"
     />
+    <meta name="ranking-client-version" content="rope-1" />
     <title>ツナワタル | Tsunawataru</title>
   </head>
   <body class="home">
@@ -38,22 +39,23 @@
         <div class="homecopy">
           <h1 id="title" data-t="1">ツナワタル</h1>
           <p data-t="2"></p>
+          <input id="player-name" type="text" placeholder="名前(任意)" aria-label="名前(任意)"
+            aria-describedby="name-note" maxlength="20" autocomplete="nickname" enterkeyhint="done" />
+          <small id="name-note">入力した名前と記録はランキングに載ります。</small>
           <button class="primary" id="start">
             <span data-t="3"></span><i>→</i>
           </button>
           <div class="home-actions">
-            <a
+            <button
+              type="button"
               id="home-share"
               class="action"
               data-label="5"
-              target="_blank"
-              rel="noopener noreferrer"
-            ></a>
+            >Xにシェア</button>
             <button
               type="button"
               id="ranking"
               class="action"
-              aria-haspopup="dialog"
               data-label="6"
             ></button>
           </div>
@@ -70,22 +72,6 @@
           </div>
         </div>
       </section>
-      <dialog id="ranking-detail" aria-labelledby="ranking-title">
-        <h2 id="ranking-title" data-label="6"></h2>
-        <p id="ranking-status" role="status"></p>
-        <a
-          id="ranking-link"
-          class="action"
-          href="https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru"
-          target="_blank"
-          rel="noopener noreferrer"
-          data-label="6"
-          hidden
-        ></a>
-        <form method="dialog">
-          <button class="primary" data-label="4"></button>
-        </form>
-      </dialog>
       <dialog id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title" data-label="0"></h2>
         <fieldset>
@@ -134,20 +120,26 @@
         <div class="resultcard">
           <div class="earned" id="earned"></div>
           <h2 data-t="5"></h2>
-          <div class="score"><span id="total">0.00</span> <em>m</em></div>
+          <div class="score distance-value"><span id="total">0.00</span> <em>m</em></div>
           <div class="personal">
-            <span data-t="4"></span><b class="best"></b>
+            <span data-t="4"></span>
+            <b class="best distance-value"><span id="best-distance">0.00</span> <em>m</em></b>
           </div>
+          <div id="send-feedback" hidden><span id="send-status" role="status"></span>
+            <button type="button" id="send-retry" class="action" hidden></button>
+          </div>
+          <details id="top-ranking"><summary></summary>
+            <p id="top-status" role="status"></p><ol id="top-list"></ol>
+            <button id="top-retry" class="action" hidden></button>
+          </details>
           <button class="primary" id="again">
-            <span data-t="6"></span><i>↻</i></button
-          ><button class="secondary" id="back" data-t="7"></button>
-          <a
-            id="result-share"
-            class="action"
-            data-label="5"
-            target="_blank"
-            rel="noopener noreferrer"
-          ></a>
+            <span data-t="6"></span><i>↻</i>
+          </button>
+          <div class="result-actions">
+            <button type="button" id="result-share" class="action" data-label="5">Xにシェア</button>
+            <button type="button" id="result-ranking" class="action" data-label="6"></button>
+          </div>
+          <button class="secondary" id="back" data-t="7"></button>
         </div>
       </section>
     </main>

@@ -6,7 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urljoin, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -46,12 +46,15 @@ def play(browser, url, mobile):
             else:
                 button.click()
 
+        # The public-site smoke test must not add synthetic plays to the live counter.
+        context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
         page.on("response", record)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         response = page.goto(url, wait_until="networkidle")
         assert response and response.ok and not errors, errors
         expect(page.locator("#home")).to_be_visible()
         assert page.locator("#home .best").count() == 0
+        expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
         press("#settings-open")
         page.locator('input[value="high"]').check()
         press("#settings form button")
@@ -99,7 +102,7 @@ def play(browser, url, mobile):
         assert float(distance) > 0, distance
         expect(page.locator("#result .best")).to_have_text(distance + " m")
         assert page.locator("#earned").inner_text()
-        expect(page.locator("#result-share")).to_be_visible()
+        expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
         press("#again")
         expect(page.locator("#game")).to_be_visible()
         assert float(page.locator("#meters").inner_text()) < float(distance)
@@ -116,27 +119,119 @@ def play(browser, url, mobile):
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
 
 
-def check_ranking_visibility(browser, url):
-    with browser.new_context(locale="ja-JP") as context:
+def check_sharing(browser, url):
+    # Test external tabs separately from the time-sensitive ride/pause/replay checks.
+    # Opening the OS composer backgrounds the game on mobile.
+    for screen, viewport in [("home", {"width": 402, "height": 700}),
+                             ("result", {"width": 700, "height": 402})]:
+        with browser.new_context(locale="ja-JP", viewport=viewport, is_mobile=True, has_touch=True) as context:
+            context.route("https://twitter.com/intent/tweet?*",
+                          lambda route: route.fulfill(content_type="text/html", body="<title>X</title>"))
+            context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
+            page = context.new_page()
+            page.goto(url)
+            lines = ["ツナワタル"]
+            if screen == "result":
+                page.locator("#start").tap()
+                expect(page.locator("#result")).to_be_visible(timeout=40_000)
+                lines = [page.locator("#earned").inner_text(), page.locator("#total").inner_text() + "m進んだ！"]
+            button = page.locator("#" + screen).get_by_role("button", name="Xにシェア", exact=True)
+            expect(button).to_be_in_viewport(ratio=1)
+            with context.expect_page() as opened:
+                button.tap()
+            popup = opened.value
+            popup.wait_for_url("https://twitter.com/intent/tweet?*")
+            intent = urlparse(popup.url)
+            assert parse_qs(intent.query)["text"][0].splitlines() == [
+                *lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
+            assert popup.evaluate("window.opener === null")
+            popup.close()
+            page.bring_to_front()
+            expect(page.locator("#" + screen)).to_be_visible()
+            # An unattended ride is short. Observe its start even if tab activation delays the test process.
+            page.evaluate("""() => {
+                window.startedAfterShare = false;
+                const observer = new MutationObserver(() => {
+                    if (document.body.classList.contains("game")) {
+                        window.startedAfterShare = true;
+                        observer.disconnect();
+                    }
+                });
+                observer.observe(document.body, {attributes: true, attributeFilter: ["class"]});
+            }""")
+            page.locator("#start" if screen == "home" else "#again").tap()
+            page.wait_for_function("window.startedAfterShare", polling=100)
+    print("Both X buttons open the expected new tab, preserve the screen and allow another ride")
+
+
+def check_ranking_sync(browser, url):
+    # Serve this build at its official origin inside the browser. Keep all writes in this fixture.
+    project = "https://chameleonjp-lab.github.io/tsunawataru/"
+    detail = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru&lang=ja"
+    with browser.new_context(locale="ja-JP", viewport={"width": 402, "height": 700},
+                             is_mobile=True, has_touch=True) as context:
+        starts = {}
+        scores = []
+        def rpc(route):
+            name = route.request.url.rsplit("/", 1)[-1]
+            data = route.request.post_data_json
+            if name == "tsunawataru_start_v1":
+                run = data["p_play_id"]
+                assert starts.setdefault(run, data) == data
+                route.fulfill(json=True)
+            elif name == "tsunawataru_finish_v1":
+                assert starts[data["p_play_id"]]["p_player_id"] == data["p_player_id"]
+                scores.append(data)
+                route.fulfill(json=len(scores) > 1)
+            else:
+                assert name == "lab_ranking_page_v1" and data["p_limit"] == 30
+                route.fulfill(json=[{"rank_no": 1, "display_name": "名<&>", "best_score": 9525}])
+
+        def asset(route):
+            local = urljoin(url, route.request.url[len(project):])
+            route.fulfill(response=route.fetch(url=local))
+        context.route(project + "**", asset)
+        context.route("**/rest/v1/rpc/*", rpc)
+        context.route("**/chameleonjp_lab/ranking.html?*", lambda route: route.fulfill(content_type="text/html", body="OK"))
         page = context.new_page()
-        statuses = [(200, []), (503, {}), (200, [{"game_slug": "tsunawataru"}])]
-        def catalog(route):
-            assert route.request.method == "GET" and "is_active=eq.true" in route.request.url
-            status, body = statuses.pop(0)
-            route.fulfill(status=status, json=body)
-        page.route("**/rest/v1/games?*", catalog)
-        page.goto(url)
-        page.locator("#ranking").click()
-        expect(page.locator("#ranking-status")).to_contain_text("まだ公開されていません")
-        expect(page.locator("#ranking-link")).to_be_hidden()
-        page.locator("#ranking-detail form button").click()
-        page.locator("#ranking").click()
-        expect(page.locator("#ranking-link")).to_be_hidden()
-        page.locator("#ranking-status button").click()
-        expect(page.locator("#ranking-link")).to_be_visible()
-        assert page.locator("#ranking-link").get_attribute("href").endswith("/ranking.html?game=tsunawataru")
-        assert not statuses
-        print("Private, unavailable and published ranking states show the correct action")
+        page.goto(project)
+        field = page.get_by_placeholder("名前(任意)", exact=True)
+        expect(field).to_be_visible()
+        field.fill(" うちゃ ")
+        page.locator("#start").tap()
+        expect(page.locator("#result")).to_be_visible(timeout=40_000)
+        expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
+        expect(page.locator("#send-retry")).to_be_visible()
+        assert len(starts) == 1 and list(starts.values())[0]["p_name"] == "うちゃ"
+        assert scores[0]["p_distance_cm"] == round(float(page.locator("#total").inner_text()) * 100)
+        page.locator("#send-retry").tap()
+        expect(page.locator("#send-status")).to_have_text("ランキングに登録しました")
+        assert len(scores) == 2 and scores[0] == scores[1]
+        page.locator("#top-ranking summary").tap()
+        expect(page.locator("#top-list li")).to_have_text("名<&> · 95.25 m")
+        page.locator("#back").tap()
+        page.reload()
+        expect(field).to_have_value(" うちゃ ")
+        field.fill("  ")
+        page.locator("#start").tap()
+        expect(page.locator("#result")).to_be_visible(timeout=40_000)
+        expect(page.locator("#send-feedback")).to_be_hidden()
+        assert len(starts) == 2 and len(scores) == 2
+        assert any(row["p_player_id"] is None and row["p_name"] is None for row in starts.values())
+        with context.expect_page() as new_page:
+            page.locator("#result-ranking").tap()
+        new_page.value.wait_for_url(detail)
+        new_page.value.close()
+        page.bring_to_front()
+        page.wait_for_function("!document.hidden")
+        page.goto(project)
+        with context.expect_page() as new_page:
+            page.locator("#ranking").tap()
+        new_page.value.wait_for_url(detail)
+        new_page.value.close()
+        page.bring_to_front()
+        page.wait_for_function("!document.hidden")
+        print("Lab links, optional names, guest counting, distance, retries and top 30 verified")
 
 
 def retry_broken_model(browser, url):
@@ -169,6 +264,7 @@ def check_start_controls(browser, url):
                 pending = []
                 page.route("**/models/rider-low.glb", lambda route: pending.append(route))
                 page.goto(url, wait_until="domcontentloaded")
+                expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
                 button = page.locator("#start")
                 expect(button).to_have_text("スタート→")
                 rect = button.bounding_box()
@@ -213,7 +309,8 @@ def main():
                     for mobile in (True, False):
                         play(browser, url, mobile)
                     retry_broken_model(browser, url)
-                    check_ranking_visibility(browser, url)
+                    check_sharing(browser, url)
+                    check_ranking_sync(browser, url)
                     check_start_controls(browser, url)
         finally:
             browser.close()
