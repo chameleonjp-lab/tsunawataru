@@ -2,7 +2,7 @@ name: Check and publish Tsunawataru
 on:
   pull_request:
   push:
-    branches: [docs/bootstrap, main]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -71,7 +71,7 @@ jobs:
 
   publish:
     needs: play
-    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
       group: production-pages
