@@ -1,0 +1,19 @@
+name: Inspect Pages publishing source
+on:
+  push:
+    branches: [fix/recovery-and-contact]
+permissions:
+  actions: read
+  contents: read
+  pages: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read publishing source and allowed branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq '{build_type, source, status}'
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-pages" --jq '{name,deployment_branch_policy}'
+          gh api "repos/$GITHUB_REPOSITORY/environments/github-pages/deployment-branch-policies" --jq '.branch_policies[] | {name,type}'
