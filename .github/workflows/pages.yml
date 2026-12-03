@@ -18,6 +18,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      - name: Stamp the verified build
+        run: git rev-parse HEAD > dist/revision.txt
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
         with:
@@ -38,3 +40,15 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify the public revision
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in {1..24}; do
+            if [[ "$(curl -fsSL --max-time 8 "${SITE_URL%/}/revision.txt?rev=$GITHUB_SHA")" == "$GITHUB_SHA" ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The published revision does not match the verified build."
+          exit 1
