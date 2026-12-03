@@ -28,6 +28,13 @@ with sync_playwright() as p:
 
     page.route("**/src/physics.ts*", start_at_finish)
     page.add_init_script("localStorage.setItem('tsunawataru.v1.bestCm','200001')")
+    page.add_init_script("window.open = url => { window.lastShare = url; return null; }")
+
+    def result_share_text():
+        page.evaluate("window.lastShare = null")
+        page.locator("#result-share").tap()
+        return parse_qs(urlparse(page.evaluate("window.lastShare")).query)["text"][0]
+
     page.goto(args.url, wait_until="networkidle")
     for cm, tier, storm in [(49999,0,False),(50000,1,False),(100000,2,False),(150000,3,False),
                             (199999,3,False),(200000,4,False),(200001,4,True),(0,0,False)]:
@@ -38,8 +45,7 @@ with sync_playwright() as p:
         expect(page.locator("#total")).to_have_text(f"{cm/100:,.2f}")
         assert page.locator("#storm-sky").is_visible() == storm
         title = page.locator("#earned").inner_text()
-        href = page.locator("#result-share").get_attribute("href")
-        assert parse_qs(urlparse(href).query)["text"][0].splitlines() == [
+        assert result_share_text().splitlines() == [
             title, f"{cm/100:,.2f}m進んだ！", "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
         score, card = (page.locator(sel).bounding_box() for sel in ("#total",".resultcard"))
         assert card["x"] <= score["x"] and score["x"]+score["width"] <= card["x"]+card["width"]
@@ -56,7 +62,11 @@ with sync_playwright() as p:
         expect(page.locator("#total")).to_have_text(expected)
         expect(page.locator(".best")).to_have_text(expected + " m")
         assert page.locator("#meters").text_content() == expected
-        href = page.locator("#result-share").get_attribute("href")
-        assert expected in parse_qs(urlparse(href).query)["text"][0].splitlines()[1]
+        assert expected in result_share_text().splitlines()[1]
+        total, best = page.locator("#total, #best-distance").evaluate_all("""nodes => nodes.map(node => {
+            const style = getComputedStyle(node);
+            return [style.fontSize, style.fontFamily, style.fontWeight, style.fontVariantNumeric];
+        })""")
+        assert total == best and "tabular-nums" in total[3] and "lining-nums" in total[3], (lang, total, best)
     print("HUD, result, saved best and share agree in every supported language")
     browser.close()

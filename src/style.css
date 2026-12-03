@@ -103,7 +103,7 @@ select:focus-visible {
   padding: 0 4px;
 }
 .meter small,
-.personal span {
+.personal > span {
   font-size: 11px;
   letter-spacing: 0.08em;
 }
@@ -185,12 +185,9 @@ body,
   padding: 8px 14px;
   display: grid;
 }
-.meter b,
-.score {
-  font:
-    700 29px Georgia,
-    serif;
-  font-variant-numeric: tabular-nums;
+.meter b {
+  font: 700 29px system-ui, sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 em {
   font: italic 0.54em Georgia;
@@ -263,19 +260,19 @@ h2 {
   margin: 12px 0 6px;
 }
 .score {
-  font-size: clamp(45px, 12vw, 68px);
-  letter-spacing: -0.055em;
   margin-bottom: 14px;
 }
 .personal {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 8px;
   align-items: baseline;
   border-top: 1px solid #69796866;
   padding: 14px 0 20px;
 }
-.personal b {
-  font-family: Georgia, serif;
+.best {
+  margin-inline-start: auto;
+  max-width: 100%;
 }
 #paused h2 {
   margin: 0 0 18px;
@@ -297,7 +294,6 @@ h2 {
     padding: 14px 18px;
   }
   .score {
-    font-size: 43px;
     margin: 0;
   }
   .personal {
@@ -393,7 +389,8 @@ dialog {
   position: absolute;
   right: 16px;
 }
-.home-actions {
+.home-actions,
+.result-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
@@ -508,26 +505,55 @@ dialog input {
   font-size: 14px;
   font-weight: 600;
 }
-.score {
-  display: flex;
-  align-items: baseline;
-  gap: 0.12em;
-  white-space: nowrap;
+.distance-value {
   color: #173e39;
-  font:
-    750 clamp(34px, 10.2vw, 56px) / 1.15 Georgia,
-    serif;
+  font: 700 clamp(30px, 8.5vw, 40px) / 1.15 system-ui, sans-serif;
   font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
 }
-.score em {
-  font:
-    normal 500 0.45em/1 Georgia,
-    serif;
+.distance-value em {
+  font: 500 0.5em/1 system-ui, sans-serif;
 }
-#result-share {
-  margin-top: 4px;
+#home-share, #result-share {
+  color: white;
+  background: #202526;
 }
+#player-name {
+  width: min(100%, 400px);
+  flex: none;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #61766d;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  background: #fffaf0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#name-note {
+  font-size: 12px;
+  margin: 3px 0 7px;
+}
+#send-feedback, #top-ranking {
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+#top-ranking summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+#top-list {
+  max-height: 26dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-inline-start: 3em;
+}
+#top-status:empty, #top-list:empty {
+  display: none;
+}
+
 #result[data-tier="1"] .score {
   color: #894421;
   text-shadow:
@@ -613,4 +639,14 @@ dialog input {
   }
 }
 
-#ranking-detail .action { margin-bottom: 12px; }
+@media (max-aspect-ratio: 6/5) and (max-height: 730px) {
+  .home #vista { bottom: 59%; }
+  .homecopy { top: 41%; }
+}
+@media (min-aspect-ratio: 6/5) and (max-height: 470px) {
+  .homecopy { width: min(68vw, 480px); }
+  .homecopy h1 { font-size: 32px; }
+  .homecopy p { margin: 3px auto 5px; }
+  .personal { padding: 5px 0; }
+  #top-ranking summary { padding: 3px 0; }
+}
