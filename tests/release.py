@@ -48,11 +48,6 @@ def play(browser, url, mobile):
 
         def check_share(screen, expected_lines):
             button = page.locator(screen).get_by_role("button", name="Xにシェア", exact=True)
-            original = page.viewport_size
-            if mobile:
-                page.set_viewport_size({"width": original["height"], "height": original["width"]})
-                expect(button).to_be_in_viewport(ratio=1)
-                page.set_viewport_size(original)
             expect(button).to_be_in_viewport(ratio=1)
             with context.expect_page() as opened:
                 if mobile:
@@ -67,6 +62,8 @@ def play(browser, url, mobile):
                 *expected_lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
             assert popup.evaluate("window.opener === null")
             popup.close()
+            page.bring_to_front()
+            page.wait_for_function("!document.hidden")
 
         # The public-site smoke test must not add synthetic plays to the live counter.
         context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
@@ -78,7 +75,7 @@ def play(browser, url, mobile):
         assert response and response.ok and not errors, errors
         expect(page.locator("#home")).to_be_visible()
         assert page.locator("#home .best").count() == 0
-        check_share("#home", ["ツナワタル"])
+        expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
         press("#settings-open")
         page.locator('input[value="high"]').check()
         press("#settings form button")
@@ -139,6 +136,7 @@ def play(browser, url, mobile):
         for model in (expected_rider, "unicycle"):
             expected_url = urljoin(url, f"models/{model}.glb")
             assert expected_url in loaded, f"Model not loaded: {expected_url}"
+        check_share("#home", ["ツナワタル"])
         assert not errors, errors
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
 
@@ -180,9 +178,12 @@ def check_ranking_sync(browser, url):
             page.locator("#ranking").tap()
         new_page.value.wait_for_url(detail)
         new_page.value.close()
+        page.bring_to_front()
+        page.wait_for_function("!document.hidden")
         field.fill(" うちゃ ")
         page.locator("#start").tap()
         expect(page.locator("#result")).to_be_visible(timeout=40_000)
+        expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
         expect(page.locator("#send-retry")).to_be_visible()
         assert len(starts) == 1 and list(starts.values())[0]["p_name"] == "うちゃ"
         assert scores[0]["p_distance_cm"] == round(float(page.locator("#total").inner_text()) * 100)
@@ -195,6 +196,8 @@ def check_ranking_sync(browser, url):
             page.locator("#result-ranking").tap()
         new_page.value.wait_for_url(detail)
         new_page.value.close()
+        page.bring_to_front()
+        page.wait_for_function("!document.hidden")
         page.locator("#back").tap()
         page.reload()
         expect(field).to_have_value(" うちゃ ")
@@ -237,6 +240,7 @@ def check_start_controls(browser, url):
                 pending = []
                 page.route("**/models/rider-low.glb", lambda route: pending.append(route))
                 page.goto(url, wait_until="domcontentloaded")
+                expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
                 button = page.locator("#start")
                 expect(button).to_have_text("スタート→")
                 rect = button.bounding_box()
