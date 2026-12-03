@@ -32,34 +32,6 @@ def check_wind(browser, url):
             }""", mark)
             page.locator("#start").tap()
             expect(page.locator("#game")).to_be_visible()
-            page.evaluate("ticks(1)")
-            expect(arrow).to_be_hidden()
-            page.evaluate("ticks(1)")
-            expect(arrow).to_be_visible()
-            assert gauge.evaluate("e => e.classList.contains('wind-lit')")
-            assert page.evaluate("rideState.windTicks === 180 && gustMesh.visible")
-            # Apply the rendered SVG transform to its upward-pointing tip.
-            tip = arrow.evaluate("""e => {
-              const m = new DOMMatrix(getComputedStyle(e).transform);
-              const p = e.querySelector('path').getBBox(), r = 24;
-              return [-m.c, -m.d, Math.max(...[p.x, p.x+p.width].flatMap(x =>
-                [p.y, p.y+p.height].map(y => Math.hypot(x-r,y-r))))];
-            }""")
-            assert abs(tip[0] - direction[0]) < 0.001 and abs(tip[1] - direction[1]) < 0.001
-            assert tip[2] < 24
-            particles = page.evaluate("Array.from(gustMesh.instanceMatrix.array.slice(12, 15))")
-            page.evaluate("ticks(24)")
-            assert not gauge.evaluate("e => e.classList.contains('wind-lit')")
-            moved = page.evaluate("Array.from(gustMesh.instanceMatrix.array.slice(12, 15))")
-            # The first streak has no wrap here. Three.js world +Z is toward the rider.
-            assert abs(moved[0] - particles[0] - 1.96 * direction[0]) < 0.01
-            assert abs(moved[2] - particles[2] - 1.96 * direction[1]) < 0.01
-            page.locator("#pause").tap()
-            page.wait_for_timeout(450)
-            assert page.evaluate("rideState.windTicks === 156")
-            assert not gauge.evaluate("e => e.classList.contains('wind-lit')")
-            page.locator("#resume").tap()
-
             # Steer using the normal touch surface while the real clock advances.
             def steer(count):
                 page.evaluate("""async count => {
@@ -76,12 +48,54 @@ def check_wind(browser, url):
                   }
                 }""", count)
 
-            steer(22)
+            page.evaluate("ticks(1)")
+            expect(arrow).to_be_hidden()
+            page.evaluate("ticks(1)")
             if mark == 150:
+                expect(arrow).to_be_hidden()
+                steer(44)
+                expect(page.locator("#speech")).to_be_hidden()
+                steer(1)
+                expect(page.locator("#speech-text")).to_have_text("見えない！！")
                 expect(page.locator("#instrument")).to_be_hidden()
-                assert page.evaluate("gustMesh.visible")
-            else:
-                expect(arrow).to_be_visible()
+                steer(119)
+                expect(arrow).to_be_hidden()
+                steer(1)
+                expect(page.locator("#instrument")).to_be_visible()
+                expect(page.locator("#speech")).to_be_hidden()
+                steer(119)
+                expect(arrow).to_be_hidden()
+                steer(1)
+            expect(arrow).to_be_visible()
+            expect(page.locator("#motion")).to_have_text("強風だ！")
+            expect(page.locator("#speech-text")).to_have_text("強風が来てる！")
+            assert gauge.evaluate("e => e.classList.contains('wind-lit')")
+            assert page.evaluate("rideState.windTicks === 180 && gustMesh.visible")
+            # Apply the rendered SVG transform to its upward-pointing tip.
+            tip = arrow.evaluate("""e => {
+              const m = new DOMMatrix(getComputedStyle(e).transform);
+              const p = e.querySelector('path').getBBox(), r = 24;
+              return [-m.c, -m.d, Math.max(...[p.x, p.x+p.width].flatMap(x =>
+                [p.y, p.y+p.height].map(y => Math.hypot(x-r,y-r))))];
+            }""")
+            assert abs(tip[0] - direction[0]) < 0.001 and abs(tip[1] - direction[1]) < 0.001
+            assert tip[2] < 24
+            particles = page.evaluate("Array.from(gustMesh.instanceMatrix.array.slice(12, 15))")
+            steer(24)
+            assert not gauge.evaluate("e => e.classList.contains('wind-lit')")
+            moved = page.evaluate("Array.from(gustMesh.instanceMatrix.array.slice(12, 15))")
+            # The first streak has no wrap here. Three.js world +Z is toward the rider.
+            assert abs(moved[0] - particles[0] - 1.96 * direction[0]) < 0.01
+            assert abs(moved[2] - particles[2] - 1.96 * direction[1]) < 0.01
+            page.locator("#pause").tap()
+            page.wait_for_timeout(450)
+            assert page.evaluate("rideState.windTicks === 156")
+            assert not gauge.evaluate("e => e.classList.contains('wind-lit')")
+            page.locator("#resume").tap()
+
+            steer(22)
+            expect(page.locator("#instrument")).to_be_visible()
+            expect(arrow).to_be_visible()
             steer(133)
             expect(arrow).to_be_visible()
             assert page.evaluate("rideState.windTicks === 1")

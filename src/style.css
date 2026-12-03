@@ -383,6 +383,30 @@ dialog {
   pointer-events: none;
 }
 .instrument.obscured { visibility: hidden; }
+#speech, #speech svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#speech-tail { fill: #fff9e9; stroke: #354d48; stroke-width: 2; stroke-linejoin: round; }
+#speech-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  padding: 6px 12px;
+  border: 2px solid #354d48;
+  border-radius: 14px;
+  background: #fff9e9;
+  color: #203e3c;
+  font-size: clamp(20px, 4.6vw, 28px);
+  font-weight: 800;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 #next-alps {
   opacity: 0;
 }

@@ -91,6 +91,7 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
     "PelvisContact",
     rider.localToWorld(v(0, 0.725, -0.01)),
   );
+  const mouth = marker(head, "SpeechOrigin", rider.localToWorld(v(0, 1.535, 0.142)));
   const legs = (
     [
       ["L", -1],
@@ -221,5 +222,5 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
         );
     }
   }
-  return { root, pose, legs, seat, pelvis, head };
+  return { root, pose, legs, seat, pelvis, head, mouth };
 }

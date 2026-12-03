@@ -120,6 +120,7 @@ def check_settings(browser, url, hold_distance):
             page.evaluate("cm => window.heldCm=cm+4999", cm)
             page.evaluate("ticks(1)")
             expect(canvas).to_be_hidden()
+            page.evaluate("ticks(280)")  # Finish any reserved wind before jumping to the next mark.
 
         page.reload(wait_until="networkidle")
         settings.tap()

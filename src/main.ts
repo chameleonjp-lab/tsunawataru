@@ -1,6 +1,7 @@
 import "./style.css";
-import { Clock, STEP, direction, step, newRun, windDurationTicks, type Run } from "./physics";
-import { languages, resolveLang, type Lang } from "./i18n";
+import { Clock, STEP, direction, step, newRun, windDurationTicks, flockGather, flockReveal, type Run } from "./physics";
+import { languages, resolveLang, hazardText, type Lang } from "./i18n";
+import { riderSpeech } from "./speech";
 import { makeScene, readView } from "./scene";
 import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
 import { surfaceTap, installInputFeedback, startMusic, stopMusic } from "./feedback";
@@ -73,6 +74,7 @@ const setStorm = stormSky(el("storm-sky"));
 const refreshPreview = installSettings(read, write, (canvas, aspect, width, height) =>
   scene?.drawPreview(canvas, aspect, width, height) ?? false);
 const birds = birdShadows(el<HTMLCanvasElement>("bird-shadows"), el("instrument"));
+const speak = riderSpeech(el("speech"), el("instrument"));
 const cameraInputs = Array.from(settings.querySelectorAll<HTMLInputElement>('input[name="view"]'));
 let cameraView: ReturnType<typeof readView> = readView(read("view"));
 for (const input of cameraInputs) {
@@ -117,13 +119,14 @@ el("result-ranking").onclick = openRanking;
 
 const motion = el("motion");
 function paintMotion() {
-  const label = text(state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14);
+  const label = state.mode !== "fall" && state.windTicks > 0 ? hazardText[lang][0]
+    : text(state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14);
   if (motion.textContent !== label) motion.textContent = label;
 }
 
 function paintText() {
   document.documentElement.lang = lang;
-  const stateNames = [text(12), text(13), text(14)].join("\n");
+  const stateNames = [text(12), text(13), text(14), hazardText[lang][0]].join("\n");
   document.querySelectorAll<HTMLElement>(".motion").forEach(label => {
     label.dataset.states = stateNames;
   });
@@ -166,6 +169,7 @@ select.addEventListener("change", () => {
 function changeScreen(next: typeof screen) {
   screen = next;
   birds.clear();
+  speak();
   setStorm(next === "result" && resultAt(state.scoreCm).storm);
   document.body.className = next;
   home.hidden = next !== "home";
@@ -197,6 +201,7 @@ function interrupt() {
   if (screen !== "game") return;
   stopMusic();
   paused = true;
+  speak();
   el("paused").hidden = false;
   clearTime();
 }
@@ -303,11 +308,6 @@ function frame(now: number) {
   clock.advance((now - last) / 1000, (taps) => {
     prev = { ...state };
     step(state, taps);
-    const flockIntervalCm = 5_000;
-    const flockMark = Math.floor(state.scoreCm / flockIntervalCm);
-    if (state.scoreCm >= 10_000 && prev.scoreCm < flockMark * flockIntervalCm) {
-      birds.gather(clock.tick, flockMark);
-    }
     if (prev.scoreCm < rimBlinkCm && state.scoreCm >= rimBlinkCm) rimBlinkStart = clock.tick;
     if (blinkTicks(prev.scoreCm) !== blinkTicks(state.scoreCm)) blinkStart = clock.tick;
     if (prev.mode !== "fall" && state.mode === "fall") saveRun();
@@ -330,12 +330,20 @@ function frame(now: number) {
   el("meters").textContent = formatDistance(state.scoreCm, lang);
   paintGauge(shown);
   paintMotion();
-  birds.draw(clock.tick);
+  drawHazards();
   if (state.fallTime >= 0.78) {
     finish();
     return;
   }
   schedule();
+}
+function drawHazards() {
+  const riding = state.mode !== "fall";
+  birds.draw(riding ? state.flockAge : -1, state.flockStage);
+  const hidden = state.flockAge >= flockGather && state.flockAge < flockReveal;
+  const message = state.windTicks > 0 ? hazardText[lang][1] : hidden ? hazardText[lang][2] : undefined;
+  if (riding && !paused && message) speak(message, scene?.projectMouth());
+  else speak();
 }
 function schedule() {
   if (!request) request = requestAnimationFrame(frame);
@@ -391,8 +399,8 @@ window.addEventListener("resize", () => {
   const horizontal = innerWidth > innerHeight;
   if (horizontal !== landscape) interrupt();
   landscape = horizontal;
-  if (screen === "game") birds.draw(clock.tick);
   scene?.resize();
+  if (screen === "game") drawHazards();
   if (ready) scene!.draw(screen === "home" ? newRun() : state, screen, clock.tick * STEP + clock.accumulator);
 });
 window.addEventListener("orientationchange", interrupt);

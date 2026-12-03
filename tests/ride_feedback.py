@@ -18,7 +18,9 @@ def hold_distance(route):
     source = source.replace(start, start + """
       if (window.heldCm !== undefined) {
         window.inputs.push(...taps);
+        const previousCm = s.scoreCm;
         s.scoreCm = window.heldCm;
+        advanceHazards(s, previousCm);
         s.distance = s.scoreCm / 100;
         return;
       }""", 1)
