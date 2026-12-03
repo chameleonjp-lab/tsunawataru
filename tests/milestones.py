@@ -1,0 +1,46 @@
+"""Drive the real screens with a near-finish run in a test-only Vite response."""
+import argparse
+from urllib.parse import parse_qs, urlparse
+from playwright.sync_api import expect, sync_playwright
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--url", required=True)
+parser.add_argument("--executable")
+args = parser.parse_args()
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=args.executable, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    page = browser.new_page(viewport={"width":402,"height":700}, is_mobile=True, has_touch=True, locale="ja-JP")
+
+    def start_at_finish(route):
+        # Only the test browser receives this replacement; the published game has no score override.
+        response = route.fetch()
+        source = response.text()
+        needle = "export function newRun() {"
+        assert needle in source
+        source = source.replace(needle, needle + """
+          if (window.testScore !== undefined) {
+            const cm = window.testScore;
+            delete window.testScore;
+            return {...newRun(), mode:'fall', fallTime:0.76, scoreCm:cm, distance:cm/100};
+          }""", 1)
+        route.fulfill(response=response, body=source)
+
+    page.route("**/src/physics.ts*", start_at_finish)
+    page.goto(args.url, wait_until="networkidle")
+    for cm, tier, storm in [(49999,0,False),(50000,1,False),(100000,2,False),(150000,3,False),
+                            (199999,3,False),(200000,4,False),(200001,4,True),(0,0,False)]:
+        page.evaluate("(score) => window.testScore = score", cm)
+        page.locator("#start" if cm == 49999 else "#again").tap()
+        expect(page.locator("#result")).to_have_attribute("data-tier", str(tier))
+        expect(page.locator("#result")).to_be_visible()
+        expect(page.locator("#total")).to_have_text(f"{cm/100:,.2f}")
+        assert page.locator("#storm-sky").is_visible() == storm
+        title = page.locator("#earned").inner_text()
+        href = page.locator("#result-share").get_attribute("href")
+        assert parse_qs(urlparse(href).query)["text"][0].splitlines() == [
+            title, f"{cm/100:.2f}m進んだ！", "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
+        score, card = (page.locator(sel).bounding_box() for sel in ("#total",".resultcard"))
+        assert card["x"] <= score["x"] and score["x"]+score["width"] <= card["x"]+card["width"]
+    print("8 real result screens, strict storm boundary, share text and reset on retry")
+    browser.close()

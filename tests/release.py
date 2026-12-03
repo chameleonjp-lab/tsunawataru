@@ -51,8 +51,28 @@ def play(browser, url, mobile):
         response = page.goto(url, wait_until="networkidle")
         assert response and response.ok and not errors, errors
         expect(page.locator("#home")).to_be_visible()
+        assert page.locator("#home .best").count() == 0
+        press("#settings-open")
+        page.locator('input[value="high"]').check()
+        press("#settings form button")
         press("#start")
         expect(page.locator("#game")).to_be_visible()
+        page.evaluate("""() => {
+            window.tapMarks = 0;
+            new MutationObserver(records => {
+                for (const record of records) for (const node of record.addedNodes) {
+                    if (node.nodeType === 1 && node.matches('.tap-ring')) window.tapMarks++;
+                }
+            }).observe(document.body, {childList:true});
+        }""")
+        # The centre is neutral for physics. Each physical tap must still produce one visible mark.
+        tap_x, tap_y = viewport["width"] // 2, viewport["height"] // 2
+        for _ in range(3):
+            if mobile:
+                page.touchscreen.tap(tap_x, tap_y)
+            else:
+                page.mouse.click(tap_x, tap_y)
+        assert page.evaluate("window.tapMarks") == 3
         if mobile:
             # Rotating a running game must pause before the next input.
             page.set_viewport_size({"width": 700, "height": 402})
@@ -68,17 +88,45 @@ def play(browser, url, mobile):
         distance = page.locator("#total").inner_text()
         assert float(distance) > 0, distance
         expect(page.locator("#result .best")).to_have_text(distance + " m")
+        assert page.locator("#earned").inner_text()
+        expect(page.locator("#result-share")).to_be_visible()
         press("#again")
         expect(page.locator("#game")).to_be_visible()
         assert float(page.locator("#meters").inner_text()) < float(distance)
         page.reload(wait_until="networkidle")
-        expect(page.locator("#home .best")).to_have_text(distance + " m")
+        assert int(page.evaluate("localStorage.getItem('tsunawataru.v1.bestCm')")) == round(float(distance) * 100)
+        press("#settings-open")
+        expect(page.locator('input[value="high"]')).to_be_checked()
+        press("#settings form button")
         expected_rider = "rider-low" if mobile else "rider"
         for model in (expected_rider, "unicycle"):
             expected_url = urljoin(url, f"models/{model}.glb")
             assert expected_url in loaded, f"Model not loaded: {expected_url}"
         assert not errors, errors
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
+
+
+def check_ranking_visibility(browser, url):
+    with browser.new_context(locale="ja-JP") as context:
+        page = context.new_page()
+        statuses = [(200, []), (503, {}), (200, [{"game_slug": "tsunawataru"}])]
+        def catalog(route):
+            assert route.request.method == "GET" and "is_active=eq.true" in route.request.url
+            status, body = statuses.pop(0)
+            route.fulfill(status=status, json=body)
+        page.route("**/rest/v1/games?*", catalog)
+        page.goto(url)
+        page.locator("#ranking").click()
+        expect(page.locator("#ranking-status")).to_contain_text("まだ公開されていません")
+        expect(page.locator("#ranking-link")).to_be_hidden()
+        page.locator("#ranking-detail form button").click()
+        page.locator("#ranking").click()
+        expect(page.locator("#ranking-link")).to_be_hidden()
+        page.locator("#ranking-status button").click()
+        expect(page.locator("#ranking-link")).to_be_visible()
+        assert page.locator("#ranking-link").get_attribute("href").endswith("/ranking.html?game=tsunawataru")
+        assert not statuses
+        print("Private, unavailable and published ranking states show the correct action")
 
 
 def retry_broken_model(browser, url):
@@ -123,6 +171,7 @@ def main():
                     for mobile in (True, False):
                         play(browser, url, mobile)
                     retry_broken_model(browser, url)
+                    check_ranking_visibility(browser, url)
         finally:
             browser.close()
 

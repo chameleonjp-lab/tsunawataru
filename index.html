@@ -16,7 +16,8 @@
   <body class="home">
     <main>
       <div id="vista" aria-hidden="true">
-        <canvas id="alps"></canvas><canvas id="world"></canvas>
+        <canvas id="alps"></canvas><canvas id="next-alps"></canvas
+        ><canvas id="world"></canvas>
       </div>
       <section id="home" aria-labelledby="title">
         <div class="top">
@@ -27,20 +28,80 @@
               <path d="M3 12h18" /></svg
             ><select id="lang" aria-label="Language / 言語"></select
           ></label>
-          <div class="record">
-            <span data-t="4"></span> <b class="best">0.00 m</b>
-          </div>
+          <button
+            id="settings-open"
+            class="settings-button"
+            data-label="0"
+            aria-haspopup="dialog"
+          ></button>
         </div>
         <div class="homecopy">
-          <div class="wordmark" aria-hidden="true">TSUNAWATARU</div>
           <h1 id="title" data-t="1">ツナワタル</h1>
           <p data-t="2"></p>
           <button class="primary" id="start">
             <span data-t="3"></span><i>→</i>
           </button>
+          <div class="home-actions">
+            <a
+              id="home-share"
+              class="action"
+              data-label="5"
+              target="_blank"
+              rel="noopener noreferrer"
+            ></a>
+            <button
+              type="button"
+              id="ranking"
+              class="action"
+              aria-haspopup="dialog"
+              data-label="6"
+            ></button>
+          </div>
+          <a
+            class="lab-link"
+            href="https://chameleonjp-lab.github.io/chameleonjp_lab/"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-label="7"
+          ></a>
           <div id="load" role="status"></div>
         </div>
       </section>
+      <dialog id="ranking-detail" aria-labelledby="ranking-title">
+        <h2 id="ranking-title" data-label="6"></h2>
+        <p id="ranking-status" role="status"></p>
+        <a
+          id="ranking-link"
+          class="action"
+          href="https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-label="6"
+          hidden
+        ></a>
+        <form method="dialog">
+          <button class="primary" data-label="4"></button>
+        </form>
+      </dialog>
+      <dialog id="settings" aria-labelledby="settings-title">
+        <h2 id="settings-title" data-label="0"></h2>
+        <fieldset>
+          <legend data-label="1"></legend>
+          <label
+            ><input type="radio" name="view" value="rear" checked /><span
+              data-label="2"
+            ></span
+          ></label>
+          <label
+            ><input type="radio" name="view" value="high" /><span
+              data-label="3"
+            ></span
+          ></label>
+        </fieldset>
+        <form method="dialog">
+          <button class="primary" data-label="4"></button>
+        </form>
+      </dialog>
       <section id="game" hidden>
         <div id="surface" aria-label="操作面"><span class="middle"></span></div>
         <div class="hud">
@@ -66,8 +127,9 @@
         </div>
       </section>
       <section id="result" hidden>
+        <canvas id="storm-sky" aria-hidden="true" hidden></canvas>
         <div class="resultcard">
-          <div class="wordmark">TSUNAWATARU</div>
+          <div class="earned" id="earned"></div>
           <h2 data-t="5"></h2>
           <div class="score"><span id="total">0.00</span> <em>m</em></div>
           <div class="personal">
@@ -76,6 +138,13 @@
           <button class="primary" id="again">
             <span data-t="6"></span><i>↻</i></button
           ><button class="secondary" id="back" data-t="7"></button>
+          <a
+            id="result-share"
+            class="action"
+            data-label="5"
+            target="_blank"
+            rel="noopener noreferrer"
+          ></a>
         </div>
       </section>
     </main>

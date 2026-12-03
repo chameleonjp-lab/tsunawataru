@@ -2,7 +2,8 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mountRider } from "./rider";
 import { newRun, type Run } from "./physics";
-import { paintAlps } from "./landscape";
+import { cloudDigits } from "./clouds";
+import { landscapeLayers } from "./landscape";
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const modelURL = (name: string) =>
   new URL("models/" + name + ".glb", document.baseURI).href;
@@ -35,6 +36,7 @@ export async function loadRig(low: boolean) {
 export function makeScene(
   canvas: HTMLCanvasElement,
   background: HTMLCanvasElement,
+  nextBackground: HTMLCanvasElement,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -100,6 +102,10 @@ export function makeScene(
     markers.add(m);
   }
   let rig: Awaited<ReturnType<typeof loadRig>> | undefined;
+  const landscape = landscapeLayers(background, nextBackground);
+  const clouds = cloudDigits();
+  scene.add(clouds.points);
+  let highView = false;
   let lastScreen = "home";
   function view(home: boolean) {
     const tall = camera.aspect < 0.9;
@@ -110,7 +116,11 @@ export function makeScene(
         tall ? 1.78 : 1.85,
         tall ? -3.2 : -3.05,
       );
-      camera.lookAt(tall ? v(0, 0.98, 0) : v(0.6, 0.97, 0.72));
+      camera.lookAt(innerWidth <= innerHeight ? v(0, 0.98, 0) : v(0.9, 0.97, 1.05));
+    } else if (highView) {
+      camera.position.set(tall ? 1.15 : 1.45, tall ? 4.1 : 3.85,
+        tall ? Math.max(4.15, 2.36 / camera.aspect) : 4.0);
+      camera.lookAt(0, 0.96, -0.55);
     } else {
       camera.position.set(
         0,
@@ -121,6 +131,7 @@ export function makeScene(
     }
     camera.updateProjectionMatrix();
   }
+  let lastDistance = 0;
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -129,10 +140,11 @@ export function makeScene(
     view(lastScreen === "home");
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
     renderer.setSize(w, h, false);
-    paintAlps(background, w, h);
+    landscape.resize(w, h);
+    landscape.show(lastScreen === "home" ? 0 : lastDistance);
   }
   resize();
-  function draw(s: Run, screen: string) {
+  function draw(s: Run, screen: string, time = 0) {
     if (!rig) return;
     if (lastScreen !== screen) {
       lastScreen = screen;
@@ -140,6 +152,10 @@ export function makeScene(
     }
     rig.pose(s);
     const d = s.distance;
+    lastDistance = d;
+    landscape.show(d);
+    if (screen === "game") clouds.update(s.scoreCm, time, camera, rig.head);
+    else clouds.points.visible = false;
     markers.position.z = d % 5;
     tex.offset.y = -(d % 0.25) / 0.25;
     renderer.render(scene, camera);
@@ -147,6 +163,7 @@ export function makeScene(
   return {
     resize,
     draw,
+    setHighView(value: boolean) { highView = value; view(lastScreen === "home"); },
     isContextLost: () => renderer.getContext().isContextLost(),
     async prepare() {
       if (!rig) {

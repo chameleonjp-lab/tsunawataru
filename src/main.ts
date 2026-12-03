@@ -2,6 +2,10 @@ import "./style.css";
 import { Clock, STEP, direction, step, newRun } from "./physics";
 import { languages, resolveLang, type Lang } from "./i18n";
 import { makeScene } from "./scene";
+import { earnedTitle, labels, resultAt, shareURL } from "./progress";
+import { installInputFeedback, startMusic, stopMusic } from "./feedback";
+import { installRanking } from "./ranking";
+import { stormSky } from "./storm";
 const el = <E extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as E;
 const home = el("home"),
@@ -52,12 +56,35 @@ for (const [id, strings] of Object.entries(languages)) {
   const opt = new Option(strings[0], id);
   select.add(opt);
 }
+const settings = el<HTMLDialogElement>("settings");
+const setStorm = stormSky(el("storm-sky"));
+const cameraInputs = Array.from(settings.querySelectorAll<HTMLInputElement>('input[name="view"]'));
+let highView = read("view") === "high";
+for (const input of cameraInputs) {
+  input.checked = (input.value === "high") === highView;
+  input.onchange = () => {
+    highView = input.value === "high";
+    write("view", input.value);
+    scene?.setHighView(highView);
+  };
+}
+el("settings-open").onclick = () => settings.showModal();
+installInputFeedback(surface);
+installRanking(el("ranking"), el("ranking-detail"), el("ranking-status"), el("ranking-link"), () => lang);
+
 function distance(cm: number) {
   return (cm / 100).toFixed(2);
 }
 function paintText() {
   document.documentElement.lang = lang;
   select.value = lang;
+  const ui = labels(lang);
+  document.querySelectorAll<HTMLElement>("[data-label]").forEach(e => e.textContent = ui[Number(e.dataset.label)]);
+  el<HTMLAnchorElement>("home-share").href = shareURL(lang, text(1));
+  if (screen === "result") {
+    el("earned").textContent = earnedTitle(state.scoreCm, lang);
+    el<HTMLAnchorElement>("result-share").href = shareURL(lang, text(1), state.scoreCm);
+  }
   document
     .querySelectorAll<HTMLElement>("[data-t]")
     .forEach((e) => (e.textContent = text(Number(e.dataset.t))));
@@ -79,6 +106,7 @@ select.addEventListener("change", () => {
 });
 function changeScreen(next: typeof screen) {
   screen = next;
+  setStorm(next === "result" && resultAt(state.scoreCm).storm);
   document.body.className = next;
   home.hidden = next !== "home";
   game.hidden = next !== "game";
@@ -90,7 +118,8 @@ async function prepare() {
   if (ready) return;
   if (!loading)
     loading = (async () => {
-      scene ??= makeScene(el("world"), el("alps"));
+      scene ??= makeScene(el("world"), el("alps"), el("next-alps"));
+      scene.setHighView(highView);
       await scene.prepare();
       ready = true;
     })().finally(() => {
@@ -105,6 +134,7 @@ function clearTime() {
 }
 function interrupt() {
   if (screen !== "game") return;
+  stopMusic();
   paused = true;
   el("paused").hidden = false;
   clearTime();
@@ -116,6 +146,7 @@ function syncButtons() {
 }
 function resume() {
   if (screen !== "game" || document.hidden || graphicsLost || scene?.isContextLost()) return;
+  startMusic();
   paused = false;
   el("paused").hidden = true;
   clearTime();
@@ -123,6 +154,7 @@ function resume() {
 }
 async function begin() {
   if (starting || graphicsLost || screen === "game") return;
+  startMusic(true);
   starting = true;
   failed = false;
   syncButtons();
@@ -141,6 +173,7 @@ async function begin() {
     if (document.hidden || graphicsLost) interrupt();
     else schedule();
   } catch {
+    stopMusic();
     failed = true;
     changeScreen("home");
   } finally {
@@ -154,7 +187,9 @@ function saveRun() {
   write("bestCm", String(best));
 }
 function finish() {
-  el("total").textContent = distance(state.scoreCm);
+  stopMusic();
+  result.dataset.tier = String(resultAt(state.scoreCm).tier);
+  el("total").textContent = new Intl.NumberFormat(lang, {minimumFractionDigits:2, maximumFractionDigits:2}).format(state.scoreCm / 100);
   changeScreen("result");
   scene?.draw(state, "result");
   el("again").focus({ preventScroll: true });
@@ -185,7 +220,7 @@ function frame(now: number) {
     ] as const;
     for (const k of keys) shown[k] = prev[k] + (state[k] - prev[k]) * alpha;
   }
-  scene!.draw(shown, "game");
+  scene!.draw(shown, "game", clock.tick * STEP + clock.accumulator);
   el("meters").textContent = distance(state.scoreCm);
   el("dot").style.transform =
     "translate(" +
@@ -231,7 +266,6 @@ surface.addEventListener("pointerdown", (e) => {
       dir,
     });
 });
-surface.addEventListener("contextmenu", (e) => e.preventDefault());
 start.onclick = begin;
 el("again").onclick = begin;
 el("back").onclick = () => {
@@ -242,16 +276,16 @@ el("back").onclick = () => {
 el("pause").onclick = interrupt;
 el("resume").onclick = resume;
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) interrupt();
+  if (document.hidden) { stopMusic(); interrupt(); }
 });
-window.addEventListener("pagehide", interrupt);
+window.addEventListener("pagehide", () => { stopMusic(); interrupt(); });
 let landscape = innerWidth > innerHeight;
 window.addEventListener("resize", () => {
   const horizontal = innerWidth > innerHeight;
   if (horizontal !== landscape) interrupt();
   landscape = horizontal;
   scene?.resize();
-  if (ready) scene!.draw(screen === "home" ? newRun() : state, screen);
+  if (ready) scene!.draw(screen === "home" ? newRun() : state, screen, clock.tick * STEP + clock.accumulator);
 });
 window.addEventListener("orientationchange", interrupt);
 window.addEventListener("storage", (ev) => {
@@ -270,7 +304,7 @@ el("world").addEventListener("webglcontextrestored", () => {
   // Three.js also receives this event. Redraw after it has rebuilt its renderer.
   requestAnimationFrame(() => {
     if (!scene || scene.isContextLost()) return;
-    if (ready) scene.draw(screen === "home" ? newRun() : state, screen);
+    if (ready) scene.draw(screen === "home" ? newRun() : state, screen, clock.tick * STEP + clock.accumulator);
     if (scene.isContextLost()) return;
     graphicsLost = false;
     syncButtons();

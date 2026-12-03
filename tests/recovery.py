@@ -56,7 +56,8 @@ with sync_playwright() as p:
         page.click("#start")
     distance = page.evaluate("sessionStorage.getItem('test:fall-score')")
     assert distance and float(distance) > 0, distance
-    assert page.locator(".best").first.inner_text() == distance + " m"
+    assert int(page.evaluate("localStorage.getItem('tsunawataru.v1.bestCm')")) == round(float(distance) * 100)
+    assert page.locator("#home .best").count() == 0
 
     page.click("#start")
     page.wait_for_selector("#game:visible")
