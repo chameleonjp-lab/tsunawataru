@@ -157,7 +157,19 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
     for (const [joint, rest] of rests) joint.quaternion.copy(rest);
     const phase = s.wheel + (s.speed / 0.26) * t;
     wheel.rotation.x = -phase;
-    spine.rotateZ(s.roll * 0.18);
+    // Pose offsets rotate around the seated pelvis; tyre support and crank travel stay in physics.
+    const tap = Math.max(0, 1 - (s.elapsedTicks - s.lastTapTick) / 17);
+    const side = tap * s.lastTap.x * 0.22;
+    const forward = tap * s.lastTap.forward * 0.19;
+    const pivot = body.worldToLocal(point(pelvis));
+    hips.rotateZ(side * 0.45);
+    hips.rotateX(forward * 0.45);
+    // Keep the seat contact fixed when the pelvis turns.
+    rider.position.add(pivot.sub(body.worldToLocal(point(pelvis))));
+    const alarm = s.brakeTicks > 0 || Math.hypot(s.roll, s.pitch) > 0.15 ? 1 : 0;
+    const flutter = alarm * Math.sin(s.elapsedTicks * 0.20) * 0.15;
+    spine.rotateZ(s.roll * 0.18 + side);
+    spine.rotateX(forward);
     spine.rotateX(s.pitch * 0.19);
     head.rotateZ(-s.roll * 0.12);
     const bodyQ = quat(body);
@@ -190,8 +202,8 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
         -0.32,
         0.32,
       );
-      const upper = v(sign * 0.27, -0.095 + sign * sway, -0.055 - s.pitch * 0.15);
-      const forearm = v(sign * 0.23, 0.035 + sign * sway, -0.09);
+      const upper = v(sign * 0.27, -0.095 + sign * (sway + side + flutter), -0.055 - s.pitch * 0.15 - forward);
+      const forearm = v(sign * 0.23, 0.035 + sign * (sway + side - flutter), -0.09 - forward);
       if (flail > 0) {
         // Alternate broad shoulder circles; the bent forearm trails the shoulder.
         const angle = t * Math.PI * 5.5 + (sign < 0 ? 0 : Math.PI * 0.85);

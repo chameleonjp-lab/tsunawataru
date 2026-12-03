@@ -19,15 +19,19 @@ export function stopMusic() {
 }
 
 let context: AudioContext | undefined;
+function output() {
+  context ??= new AudioContext();
+  if (context.state !== "running") void context.resume().catch(() => {});
+  if (!effectsOutput) {
+    effectsOutput = context.createGain();
+    effectsOutput.connect(context.destination);
+  }
+  return { context, effectsOutput };
+}
 function playTap(from: number, to: number) {
   if (!effectsEnabled) return;
   try {
-    context ??= new AudioContext();
-    if (context.state !== "running") void context.resume().catch(() => {});
-    if (!effectsOutput) {
-      effectsOutput = context.createGain();
-      effectsOutput.connect(context.destination);
-    }
+    const { context, effectsOutput } = output();
     const t = context.currentTime;
     const tone = context.createOscillator(),
       gain = context.createGain();
@@ -117,4 +121,34 @@ export function installInputFeedback(surface: HTMLElement) {
     },
     { capture: true, passive: false },
   );
+}
+
+const fanfareTones = new Set<OscillatorNode>();
+export function stopFanfare() {
+  for (const tone of fanfareTones) tone.stop();
+  fanfareTones.clear();
+}
+export function fanfare(long = false) {
+  stopFanfare();
+  if (!effectsEnabled) return;
+  try {
+    const { context, effectsOutput } = output();
+    const notes = long ? [523, 659, 784, 1047, 880, 988, 1175, 1047] : [659, 784, 1047];
+    const beat = long ? 0.45 : 0.14;
+    notes.forEach((hz, i) => {
+      const tone = context.createOscillator(), gain = context.createGain();
+      const t = context.currentTime + i * beat;
+      const end = t + (long && i === notes.length - 1 ? 4 - i * beat : beat);
+      tone.type = "triangle";
+      tone.frequency.value = hz;
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.13, t + 0.022);
+      gain.gain.exponentialRampToValueAtTime(0.001, end);
+      tone.connect(gain).connect(effectsOutput);
+      fanfareTones.add(tone);
+      tone.onended = () => { fanfareTones.delete(tone); gain.disconnect(); tone.disconnect(); };
+      tone.start(t);
+      tone.stop(end);
+    });
+  } catch { /* Continue the visual celebration if audio is unavailable. */ }
 }

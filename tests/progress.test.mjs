@@ -10,6 +10,8 @@ import {
 } from "../src/progress.ts";
 import { languages } from "../src/i18n.ts";
 
+import { panicLines, rideWords } from "../src/ride-text.ts";
+
 test("20 scenery transitions close the circuit without a cut", () => {
   for (let i = 0; i < 20; i++) {
     assert.deepEqual(panoramaAt(i * 5), {
@@ -49,4 +51,13 @@ test("score tiers, strict over-2km storm and share use this run", () => {
       .split("\n"),
     [earnedTitle(200001, "ja"), "2,000.01m進んだ！", "#ツナワタル", gameURL],
   );
+});
+
+test("every locale has 50 different cries and the new ride messages", () => {
+  for (const lang of Object.keys(languages)) {
+    assert.equal(new Set(panicLines(lang)).size, 50, lang);
+    assert.ok(rideWords[lang].slice(0, 4).every(Boolean));
+  }
+  assert.doesNotMatch(earnedTitle(15800, "ja"), /名手/);
+  assert.match(earnedTitle(122000, "ja"), /名手/);
 });

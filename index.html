@@ -130,6 +130,12 @@
       </dialog>
       <section id="game" hidden>
         <div id="surface" aria-label="操作面"><span class="middle"></span></div>
+        <div id="lesson" hidden>
+          <svg viewBox="-1 -1 2 2" preserveAspectRatio="none" aria-hidden="true"><path fill-rule="evenodd" /></svg>
+          <span id="lesson-target" aria-hidden="true">●</span><p id="lesson-text" role="status"></p>
+        </div>
+        <canvas id="best-clouds" aria-hidden="true" hidden></canvas>
+        <div id="ride-notice" role="status" hidden></div>
         <div class="hud">
           <div class="meter">
             <small data-t="5"></small
@@ -142,9 +148,6 @@
         <div id="meter-area" class="meter-area">
           <div class="instrument" id="instrument">
             <div id="gauge" class="gauge">
-              <svg id="wind-arrow" viewBox="0 0 48 48" aria-hidden="true" hidden>
-                <path d="M24 5 37 22H29V40H19V22H11Z" />
-              </svg>
               <svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="12.4" pathLength="120" /></svg><span id="dot" class="gauge-dot"></span>
             </div>
             <span id="motion" class="motion"></span>

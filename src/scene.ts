@@ -1,6 +1,5 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { windParticles } from "./wind";
 import { mountRider } from "./rider";
 import { newRun, type Run } from "./physics";
 import { cloudDigits } from "./clouds";
@@ -109,8 +108,6 @@ export function makeScene(
   }
   let rig: Awaited<ReturnType<typeof loadRig>> | undefined;
   const landscape = landscapeLayers(background, nextBackground);
-  const wind = windParticles();
-  scene.add(wind.mesh);
   const clouds = cloudDigits();
   scene.add(clouds.points);
   let cameraView: ReturnType<typeof readView> = "rear";
@@ -185,7 +182,7 @@ export function makeScene(
     return true;
   }
   let lastDistance = 0;
-  const mouthPoint = v();
+  const mouthPoint = v(), fallFocus = v();
   function projectMouth() {
     if (!rig) return;
     rig.mouth.getWorldPosition(mouthPoint).project(camera);
@@ -210,13 +207,24 @@ export function makeScene(
       lastScreen = screen;
       view(screen === "home");
     }
-    rig.pose(s);
+    const falling = screen === "game" && s.mode === "fall";
+    const fallTime = falling ? s.fallTime * 0.62 : s.fallTime;
+    rig.pose(falling ? { ...s, fallTime } : s);
+    if (falling) {
+      setRideCamera(camera);
+      rig.pelvis.getWorldPosition(fallFocus);
+      // Keep the falling body and the rope together in a narrow portrait frame.
+      const follow = T.MathUtils.smoothstep(fallTime, 0, 0.32);
+      camera.position.x += fallFocus.x * 0.75 * follow;
+      camera.position.z += fallFocus.z * 0.65 * follow;
+      camera.position.y -= 4.1 * fallTime * fallTime;
+    }
     const d = s.distance;
     lastDistance = d;
     landscape.show(d, screen !== "home" && cameraView === "top");
     if (screen === "game") clouds.update(s.scoreCm, time, camera, rig.head);
     else clouds.points.visible = false;
-    wind.update(s, camera, screen === "game");
+    if (screen === "game" && s.darkTicks > 0 && !falling) clouds.points.visible = false;
     markers.position.z = d % 5;
     tex.offset.y = -(d % 0.25) / 0.25;
     renderer.render(scene, camera);

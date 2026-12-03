@@ -16,13 +16,14 @@ with sync_playwright() as p:
         # Only the test browser receives this replacement; the published game has no score override.
         response = route.fetch()
         source = response.text()
-        needle = "export function newRun() {"
+        needle = "export function step(s, taps = []) {"
         assert needle in source
         source = source.replace(needle, needle + """
           if (window.testScore !== undefined) {
             const cm = window.testScore;
             delete window.testScore;
-            return {...newRun(), mode:'fall', fallTime:0.76, scoreCm:cm, distance:cm/100};
+            Object.assign(s, {mode:'fall', fallTime:1.6, scoreCm:cm, distance:cm/100});
+            return;
           }""", 1)
         route.fulfill(response=response, body=source)
 

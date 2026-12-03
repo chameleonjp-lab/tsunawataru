@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import parse_qs, urljoin, urlparse
 
+from lesson import complete_lesson, returning_player
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -71,6 +72,7 @@ def play(browser, url, mobile):
         press("#settings form button")
         press("#start")
         expect(page.locator("#game")).to_be_visible()
+        complete_lesson(page, mobile)
         page.evaluate("""() => {
             window.tapMarks = 0;
             new MutationObserver(records => {
@@ -135,6 +137,7 @@ def check_localized_meter(browser, url):
                              has_touch=True, locale="ja-JP") as context:
         context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
         page = context.new_page()
+        returning_player(page)
         page.goto(url, wait_until="networkidle")
         widths = []
         for lang, states in [("ja", ["走行中", "停止", "落下"]), ("ru", ["В движении", "Торможение", "Падение"])]:
@@ -296,6 +299,7 @@ def check_sharing(browser, url):
                           lambda route: route.fulfill(content_type="text/html", body="<title>X</title>"))
             context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
             page = context.new_page()
+            returning_player(page)
             page.goto(url)
             lines = ["ツナワタル"]
             if screen == "result":
@@ -363,6 +367,7 @@ def check_ranking_sync(browser, url):
         context.route("**/rest/v1/rpc/*", rpc)
         context.route("**/chameleonjp_lab/ranking.html?*", lambda route: route.fulfill(content_type="text/html", body="OK"))
         page = context.new_page()
+        returning_player(page)
         page.goto(project)
         field = page.get_by_placeholder("名前(任意)", exact=True)
         expect(field).to_be_visible()
@@ -409,6 +414,7 @@ def retry_broken_model(browser, url):
     with browser.new_context(is_mobile=True, has_touch=True, locale="ja-JP",
                              viewport={"width": 402, "height": 700}) as context:
         page = context.new_page()
+        returning_player(page)
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         model = urljoin(url, "models/rider-low.glb")

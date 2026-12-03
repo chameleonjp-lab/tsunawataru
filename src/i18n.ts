@@ -280,20 +280,20 @@ export function resolveLang(raw: string): Lang | undefined {
   return Object.hasOwn(languages, base) ? (base as Lang) : undefined;
 }
 
-export const hazardText: Record<Lang, readonly [meter: string, wind: string, hidden: string]> = {
-  ja: ["強風だ！", "強風が来てる！", "見えない！！"],
-  en: ["Strong wind!", "A strong wind is coming!", "I can’t see!"],
-  es: ["¡Viento fuerte!", "¡Viene una ráfaga!", "¡No veo nada!"],
-  "pt-BR": ["Vento forte!", "Vem uma rajada!", "Não consigo ver!"],
-  "zh-Hans": ["强风！", "大风来了！", "看不见了！！"],
-  fr: ["Vent fort !", "Une rafale arrive !", "Je n’y vois rien !"],
-  de: ["Starkwind!", "Eine Böe kommt!", "Ich sehe nichts!"],
-  ko: ["강풍이다!", "강한 바람이 온다!", "안 보여!!"],
-  ru: ["Сильный ветер!", "Налетает сильный ветер!", "Ничего не вижу!"],
-  it: ["Vento forte!", "Arriva una raffica!", "Non vedo niente!"],
-  "zh-Hant": ["強風！", "強風來了！", "看不見了！！"],
-  id: ["Angin kencang!", "Angin kencang datang!", "Aku tak bisa lihat!"],
-  tr: ["Sert rüzgâr!", "Sert bir rüzgâr geliyor!", "Göremiyorum!"],
-  vi: ["Gió mạnh!", "Gió mạnh đang tới!", "Không thấy gì cả!"],
-  th: ["ลมแรง!", "ลมแรงกำลังมา!", "มองไม่เห็นเลย!"],
+export const birdMessage: Record<Lang, string> = {
+  ja: "見えない！！",
+  en: "I can’t see!",
+  es: "¡No veo nada!",
+  "pt-BR": "Não consigo ver!",
+  "zh-Hans": "看不见了！！",
+  fr: "Je n’y vois rien !",
+  de: "Ich sehe nichts!",
+  ko: "안 보여!!",
+  ru: "Ничего не вижу!",
+  it: "Non vedo niente!",
+  "zh-Hant": "看不見了！！",
+  id: "Aku tak bisa lihat!",
+  tr: "Göremiyorum!",
+  vi: "Không thấy gì cả!",
+  th: "มองไม่เห็นเลย!",
 };
