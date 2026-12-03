@@ -2,7 +2,7 @@ export const languages = {
   ja: [
     "日本語",
     "ツナワタル",
-    "倒れそうな方向の反対側をタップ。姿勢を戻して、一本の綱をどこまで渡れる？",
+    ["倒れそうな方向の反対側をタップ。", "倒れそうな方向の反対側を左クリック。", "姿勢を戻して、一本の綱をどこまで渡れる？"],
     "スタート",
     "自己ベスト",
     "渡った距離",
@@ -20,7 +20,7 @@ export const languages = {
   en: [
     "English",
     "Tsunawataru",
-    "Tap the side opposite your lean. Find your balance and see how far you can ride.",
+    ["Tap the side opposite your lean.", "Left-click the side opposite your lean.", "Find your balance and see how far you can ride."],
     "Start",
     "Personal best",
     "Distance crossed",
@@ -38,7 +38,7 @@ export const languages = {
   es: [
     "Español",
     "Tsunawataru",
-    "Toca el lado contrario a la inclinación. Recupera el equilibrio y cruza la cuerda.",
+    ["Toca el lado contrario a la inclinación.", "Haz clic izquierdo en el lado contrario a la inclinación.", "Recupera el equilibrio y cruza la cuerda."],
     "Empezar",
     "Récord personal",
     "Distancia recorrida",
@@ -56,7 +56,7 @@ export const languages = {
   "pt-BR": [
     "Português (Brasil)",
     "Tsunawataru",
-    "Toque no lado oposto à inclinação. Recupere o equilíbrio e avance na corda.",
+    ["Toque no lado oposto à inclinação.", "Clique com o botão esquerdo no lado oposto à inclinação.", "Recupere o equilíbrio e avance na corda."],
     "Começar",
     "Recorde pessoal",
     "Distância percorrida",
@@ -74,7 +74,7 @@ export const languages = {
   "zh-Hans": [
     "简体中文",
     "独轮渡索",
-    "点击身体倾斜方向的另一侧。找回平衡，看看你能骑多远。",
+    ["点击身体倾斜方向的另一侧。", "用鼠标左键点击身体倾斜方向的另一侧。", "找回平衡，看看你能骑多远。"],
     "开始",
     "个人最佳",
     "骑行距离",
@@ -92,7 +92,7 @@ export const languages = {
   fr: [
     "Français",
     "Tsunawataru",
-    "Touchez le côté opposé à votre inclinaison. Retrouvez l’équilibre pour avancer sur le fil.",
+    ["Touchez le côté opposé à votre inclinaison.", "Cliquez avec le bouton gauche du côté opposé à votre inclinaison.", "Retrouvez l’équilibre pour avancer sur le fil."],
     "Commencer",
     "Record personnel",
     "Distance parcourue",
@@ -110,7 +110,7 @@ export const languages = {
   de: [
     "Deutsch",
     "Tsunawataru",
-    "Tippe entgegen der Neigung. Finde dein Gleichgewicht und fahre über das Seil.",
+    ["Tippe entgegen der Neigung.", "Klicke mit der linken Maustaste auf die Seite entgegen der Neigung.", "Finde dein Gleichgewicht und fahre über das Seil."],
     "Starten",
     "Bestleistung",
     "Gefahrene Strecke",
@@ -128,7 +128,7 @@ export const languages = {
   ko: [
     "한국어",
     "외줄타기",
-    "기울어지는 쪽의 반대편을 누르세요. 균형을 되찾고 외줄을 건너 보세요.",
+    ["기울어지는 쪽의 반대편을 누르세요.", "기울어지는 쪽의 반대편을 마우스 왼쪽 버튼으로 클릭하세요.", "균형을 되찾고 외줄을 건너 보세요."],
     "시작",
     "최고 기록",
     "이동 거리",
@@ -146,7 +146,7 @@ export const languages = {
   ru: [
     "Русский",
     "Цунаватару",
-    "Нажимайте на сторону, противоположную наклону. Удерживайте равновесие, чтобы ехать по канату.",
+    ["Нажимайте на сторону, противоположную наклону.", "Щёлкайте левой кнопкой мыши на стороне, противоположной наклону.", "Удерживайте равновесие, чтобы ехать по канату."],
     "Начать",
     "Личный рекорд",
     "Пройдено",
@@ -164,7 +164,7 @@ export const languages = {
   it: [
     "Italiano",
     "Tsunawataru",
-    "Tocca il lato opposto a quello verso cui ti inclini. Ritrova l’equilibrio e avanza sulla fune.",
+    ["Tocca il lato opposto a quello verso cui ti inclini.", "Fai clic con il tasto sinistro sul lato opposto a quello verso cui ti inclini.", "Ritrova l’equilibrio e avanza sulla fune."],
     "Inizia",
     "Record personale",
     "Distanza percorsa",
@@ -182,7 +182,7 @@ export const languages = {
   "zh-Hant": [
     "繁體中文",
     "獨輪渡索",
-    "點一下身體傾斜方向的另一側。找回平衡，看看你能騎多遠。",
+    ["點一下身體傾斜方向的另一側。", "用滑鼠左鍵點選身體傾斜方向的另一側。", "找回平衡，看看你能騎多遠。"],
     "開始",
     "個人最佳",
     "騎行距離",
@@ -200,7 +200,7 @@ export const languages = {
   id: [
     "Bahasa Indonesia",
     "Tsunawataru",
-    "Ketuk sisi yang berlawanan dengan arah miring. Jaga keseimbangan untuk mengayuh di atas tali.",
+    ["Ketuk sisi yang berlawanan dengan arah miring.", "Klik kiri pada sisi yang berlawanan dengan arah miring.", "Jaga keseimbangan untuk mengayuh di atas tali."],
     "Mulai",
     "Rekor pribadi",
     "Jarak tempuh",
@@ -218,7 +218,7 @@ export const languages = {
   tr: [
     "Türkçe",
     "Tsunawataru",
-    "Eğildiğin yönün tersine dokun. Dengeni topla ve ipte ilerle.",
+    ["Eğildiğin yönün tersine dokun.", "Eğildiğin yönün tersine sol tıkla.", "Dengeni topla ve ipte ilerle."],
     "Başla",
     "Kişisel rekor",
     "Gidilen mesafe",
@@ -236,7 +236,7 @@ export const languages = {
   vi: [
     "Tiếng Việt",
     "Tsunawataru",
-    "Chạm vào phía ngược với hướng nghiêng. Lấy lại thăng bằng để đạp xe trên dây.",
+    ["Chạm vào phía ngược với hướng nghiêng.", "Nhấp chuột trái vào phía ngược với hướng nghiêng.", "Lấy lại thăng bằng để đạp xe trên dây."],
     "Bắt đầu",
     "Kỷ lục cá nhân",
     "Quãng đường",
@@ -254,7 +254,7 @@ export const languages = {
   th: [
     "ไทย",
     "สึนะวาตารุ",
-    "แตะด้านตรงข้ามกับทิศที่เอียง ทรงตัวแล้วปั่นไปบนเชือกให้ไกลที่สุด",
+    ["แตะด้านตรงข้ามกับทิศที่เอียง", "คลิกซ้ายด้านตรงข้ามกับทิศที่เอียง", "ทรงตัวแล้วปั่นไปบนเชือกให้ไกลที่สุด"],
     "เริ่ม",
     "สถิติส่วนตัว",
     "ระยะทาง",

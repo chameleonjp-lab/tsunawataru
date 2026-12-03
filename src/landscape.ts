@@ -33,6 +33,7 @@ function paintAlps(
   w: number,
   h: number,
   stop: number,
+  overhead: boolean,
 ) {
   const dpr = Math.min(devicePixelRatio, 1.5);
   canvas.width = w * dpr;
@@ -43,9 +44,55 @@ function paintAlps(
     W = w / scale,
     H = h / scale;
   c.scale(scale, scale);
+  const [zenith, rim, land] = colours[stop];
+  if (overhead) {
+    // Seen from the rope above: the river runs between two terraced slopes.
+    c.fillStyle = zenith;
+    c.fillRect(0, 0, W, H);
+    const riverX = (y: number) => W * (0.48 + 0.13 * Math.sin(y / 180 + stop * 0.1)
+      + 0.035 * Math.sin(y / 60));
+    for (const bank of [-1, 1]) {
+      const edge = bank < 0 ? 0 : W;
+      for (let ridge = 0; ridge < 5; ridge++) {
+        c.fillStyle = land;
+        c.beginPath();
+        c.moveTo(edge, 0);
+        for (let y = 0; y <= H + 12; y += 12) {
+          const offset = W * (0.018 + ridge * 0.085) + noise(y + ridge + bank) * (2 + ridge * 2);
+          c.lineTo(riverX(y) + bank * offset, y);
+        }
+        c.lineTo(edge, H + 12);
+        c.closePath();
+        c.fill();
+        c.fillStyle = bank < 0 ? rim : "#203e3c";
+        c.globalAlpha = 0.08 + ridge * 0.052;
+        c.fill();
+        c.globalAlpha = 1;
+      }
+    }
+    // Small stands of trees and scattered rocks give the gorge a sense of scale.
+    for (let i = 0; i < 220; i++) {
+      const x = W * noise(i + 210), y = H * noise(i + 470);
+      const bankDistance = Math.abs(x - riverX(y));
+      if (bankDistance < W * 0.035) continue;
+      const size = 2 + 4 * noise(i + 712);
+      for (let j = 0; j < 5; j++) {
+        const tx = x + (noise(i * 5 + j) - 0.5) * 23;
+        const ty = y + (noise(i * 7 + j) - 0.5) * 18;
+        c.fillStyle = "#183e374a";
+        c.beginPath();
+        c.ellipse(tx + size * 0.5, ty + size * 0.6, size, size * 0.7, 0.6, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = bankDistance > W * 0.13 ? "#355a4c9c" : "#d2c6acb3";
+        c.beginPath();
+        c.arc(tx, ty, size * 0.75, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    return;
+  }
   const horizon = H * 0.5;
   const sky = c.createLinearGradient(0, 0, 0, H * 0.83);
-  const [zenith, rim, land] = colours[stop];
   sky.addColorStop(0, zenith);
 
   sky.addColorStop(0.57, rim);
@@ -312,14 +359,19 @@ export function landscapeLayers(
   let width = 0,
     height = 0;
   let painted = [-1, -1];
-  function show(metres: number) {
+  let lastOverhead = false;
+  function show(metres: number, overhead: boolean) {
     if (!width || !height) return;
+    if (lastOverhead !== overhead) {
+      painted = [-1, -1];
+      lastOverhead = overhead;
+    }
     const { current, next, blend } = panoramaAt(metres);
     // Even/odd parity also matches across 19 -> 0. Only one new painting per stop.
     for (const stop of [current, next]) {
       const slot = stop % 2;
       if (painted[slot] !== stop) {
-        paintAlps(layers[slot], width, height, stop);
+        paintAlps(layers[slot], width, height, stop, overhead);
         painted[slot] = stop;
       }
     }

@@ -622,6 +622,36 @@ dialog input {
     font-size: 14px;
   }
 }
+/* A wide home gives the rider and the controls their own space. */
+@media (min-width: 850px) and (min-height: 600px) and (min-aspect-ratio: 6/5) {
+  .home #vista { inset: 0 49% 0 0; }
+  .homecopy {
+    inset: 0 0 0 51%;
+    width: auto;
+    max-height: none;
+    transform: none;
+    justify-content: safe center;
+    border: none;
+    border-radius: 0;
+    padding: 64px max(28px, env(safe-area-inset-right)) 36px 28px;
+    background: var(--paper);
+  }
+  .homecopy h1 { font-size: clamp(46px, 5.4vw, 80px); }
+  .homecopy p { margin: 14px auto 22px; font-size: 16px; }
+}
+@media (min-width: 720px) and (min-height: 600px) {
+  .resultcard { width: min(100%, 420px); }
+  .hud { padding: max(22px, env(safe-area-inset-top)) 28px 0; }
+  .round { min-height: 52px; min-width: 52px; }
+  .instrument { padding: 10px 20px; }
+}
+@media (min-width: 720px) and (min-height: 600px) and (orientation: portrait) {
+  .home #vista { bottom: 45%; }
+  .homecopy { top: 55%; justify-content: safe center; padding-bottom: 5dvh; }
+}
+@media (pointer: fine) {
+  #surface { cursor: crosshair; }
+}
 @media (max-height: 490px) {
   .resultcard {
     padding: 12px 17px;
