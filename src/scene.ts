@@ -1,5 +1,6 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { windParticles } from "./wind";
 import { mountRider } from "./rider";
 import { newRun, type Run } from "./physics";
 import { cloudDigits } from "./clouds";
@@ -106,6 +107,8 @@ export function makeScene(
   }
   let rig: Awaited<ReturnType<typeof loadRig>> | undefined;
   const landscape = landscapeLayers(background, nextBackground);
+  const wind = windParticles();
+  scene.add(wind.mesh);
   const clouds = cloudDigits();
   scene.add(clouds.points);
   let cameraView: ReturnType<typeof readView> = "rear";
@@ -169,6 +172,7 @@ export function makeScene(
     landscape.show(d, screen !== "home" && cameraView === "top");
     if (screen === "game") clouds.update(s.scoreCm, time, camera, rig.head);
     else clouds.points.visible = false;
+    wind.update(s, camera, screen === "game");
     markers.position.z = d % 5;
     tex.offset.y = -(d % 0.25) / 0.25;
     renderer.render(scene, camera);

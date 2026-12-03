@@ -21,6 +21,18 @@ export const tuning = Object.freeze({
   fallAngle: 38 * rad,
 });
 export type Direction = { x: number; forward: number };
+// The same milestone has the same wind for every run.
+const windDirections: readonly Direction[] = [
+  { x: 0, forward: -1 }, { x: 1, forward: 0 },
+  { x: -0.8, forward: 0.6 }, { x: -1, forward: 0 },
+  { x: 0, forward: 1 }, { x: 0.8, forward: -0.6 },
+  { x: 0.8, forward: 0.6 }, { x: -0.8, forward: -0.6 },
+];
+const firstWindCm = 15_000;
+const windSpacingCm = 6_500;
+export const windDurationTicks = Math.round(3 / STEP);
+const windAcceleration = 0.24;
+
 export type Mode = "ride" | "brake" | "fall";
 export function newRun() {
   return {
@@ -39,6 +51,8 @@ export function newRun() {
     speed: 0,
     scoreCm: 0,
     fallTime: 0,
+    windTicks: 0,
+    windDirection: windDirections[0],
   };
 }
 export type Run = ReturnType<typeof newRun>;
@@ -73,9 +87,10 @@ export function step(s: Run, taps: readonly Direction[] = []) {
     s.fallTime += STEP;
     return;
   }
+  const inWind = s.windTicks > 0;
   if (taps.length) {
     const stage = Math.floor(s.scoreCm / 10_000);
-    const impulse = tuning.impulse * (1.1 ** stage);
+    const impulse = tuning.impulse * (1.1 ** stage) * (inWind ? 0.5 : 1);
     if (!Number.isFinite(impulse)) {
       s.mode = "fall";
       return;
@@ -84,6 +99,11 @@ export function step(s: Run, taps: readonly Direction[] = []) {
       s.rollRate += impulse * tap.x;
       s.pitchRate += impulse * tap.forward;
     }
+  }
+  if (inWind) {
+    s.windTicks--;
+    s.rollRate += windAcceleration * s.windDirection.x * STEP;
+    s.pitchRate += windAcceleration * s.windDirection.forward * STEP;
   }
   const gravityTorque =
     (tuning.mass * tuning.gravity * tuning.height) / tuning.rotationalInertia;
@@ -141,7 +161,15 @@ export function step(s: Run, taps: readonly Direction[] = []) {
     s.origin += 32;
   }
   s.distance = Math.max(s.distance, s.origin + s.local);
+  const previousCm = s.scoreCm;
   s.scoreCm = Math.floor(s.distance * 100);
+  if (s.scoreCm >= firstWindCm) {
+    const stage = Math.floor((s.scoreCm - firstWindCm) / windSpacingCm);
+    if (previousCm < firstWindCm + stage * windSpacingCm) {
+      s.windDirection = windDirections[stage % windDirections.length];
+      s.windTicks = windDurationTicks;
+    }
+  }
   s.wheel += advance / tuning.radius;
 }
 export type TimedTap = { at: number; dir: Direction };

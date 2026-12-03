@@ -1,4 +1,4 @@
-"""Browser checks for persisted sound, meter placement, and the 150 m flock."""
+"""Browser checks for persisted sound, meter placement, and flocks every 50 m from 100 m."""
 from playwright.sync_api import expect
 
 
@@ -8,7 +8,7 @@ def meter_geometry(page):
       const r = rect('instrument'), area = rect('meter-area');
       return {x: (r.x - area.x) / (area.width - r.width),
               y: (r.y - area.y) / (area.height - r.height),
-              safe: r.top >= document.querySelector('.hud').getBoundingClientRect().bottom &&
+              safe: r.top >= document.querySelector('#game .hud').getBoundingClientRect().bottom &&
                     r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
               passthrough: document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)?.id === 'surface'};
     }""")
@@ -43,7 +43,19 @@ def check_settings(browser, url, hold_distance):
         assert [x.input_value(), y.input_value()] == ["50", "100"]
         se.uncheck()
         preview = page.locator("#meter-preview")
+        box = preview.bounding_box()
+        assert box["height"] > 1.65 * box["width"]
+        expect(done).to_be_in_viewport(ratio=1)
+        preview.tap(position={"x": round(box["width"] / 2), "y": round(box["height"] / 2)})
+        middle = [x.input_value(), y.input_value()]
+        assert 40 < int(middle[0]) < 60 and 30 < int(middle[1]) < 55
+        for view in ("high", "top", "rear"):
+            page.locator(f'input[name="view"][value="{view}"]').check()
+            assert f"preview-{view}" in preview.evaluate("e => getComputedStyle(e, '::before').backgroundImage")
+            assert [x.input_value(), y.input_value()] == middle
         preview.tap(position={"x": 1, "y": 1})
+        marker = page.locator("#preview-marker").bounding_box()
+        predicted = [(marker["x"] - box["x"]) / box["width"], (marker["y"] - box["y"]) / box["height"]]
         assert [x.input_value(), y.input_value()] == ["0", "0"]
         done.tap()
         page.reload(wait_until="networkidle")
@@ -60,16 +72,19 @@ def check_settings(browser, url, hold_distance):
         start()
         assert page.evaluate("musicStarts === 1 && !document.querySelector('#ride-music').muted")
         assert meter_geometry(page) == {"x": 0, "y": 0, "safe": True, "passthrough": True}
+        actual = page.locator("#instrument").bounding_box()
+        assert abs(actual["x"] - predicted[0] * 402) < 1 and abs(actual["y"] - predicted[1] * 700) < 1
         page.touchscreen.tap(50, 200)
         assert page.evaluate("effectCount === 0")
         page.evaluate("ticks(15)")
         assert page.evaluate("inputs.length === 1")
 
         canvas, meter = page.locator("#bird-shadows"), page.locator("#instrument")
-        page.evaluate("heldCm=14999")
-        page.evaluate("ticks(1)")
-        expect(canvas).to_be_hidden()
-        for cm in (15000, 30000, 45000):
+        for cm in (4999, 5000, 9999):
+            page.evaluate("cm => window.heldCm=cm", cm)
+            page.evaluate("ticks(1)")
+            expect(canvas).to_be_hidden()
+        for cm in (10000, 15000, 20000, 25000):
             page.evaluate("cm => window.heldCm=cm", cm)
             page.evaluate("ticks(1)")
             expect(canvas).to_be_visible()
@@ -89,7 +104,7 @@ def check_settings(browser, url, hold_distance):
               return solid/(data.length/4);
             }""")
             assert coverage > 0.5, coverage
-            if cm == 15000:
+            if cm == 10000:
                 page.set_viewport_size({"width": 700, "height": 402})
                 expect(page.locator("#paused")).to_be_visible()
                 page.wait_for_timeout(2100)
@@ -102,7 +117,7 @@ def check_settings(browser, url, hold_distance):
             page.evaluate("ticks(40)")
             expect(canvas).to_be_hidden()
             assert meter_geometry(page) == {"x": 0, "y": 0, "safe": True, "passthrough": True}
-            page.evaluate("cm => window.heldCm=cm+14999", cm)
+            page.evaluate("cm => window.heldCm=cm+4999", cm)
             page.evaluate("ticks(1)")
             expect(canvas).to_be_hidden()
 
@@ -120,7 +135,7 @@ def check_settings(browser, url, hold_distance):
         page.locator("#resume").tap()
         assert page.evaluate("""effectCount > 0 && musicStarts === 0 &&
           document.querySelector('#ride-music').paused""")
-        page.evaluate("heldCm=15000")
+        page.evaluate("heldCm=10000")
         page.evaluate("ticks(46)")
         expect(meter).to_be_hidden()
         page.evaluate("delete window.heldCm")
@@ -133,7 +148,7 @@ def check_settings(browser, url, hold_distance):
         expect(meter).to_be_visible()
         assert page.evaluate("musicStarts === 0")
         assert meter_geometry(page)["x"] == 1
-    print("Independent sound switches, saved and reset placement, three flocks, exact 2 s cover, rotation and replay passed")
+    print("Independent sound switches, saved and reset placement, four flocks from 100 m, exact 2 s cover, rotation and replay passed")
 
 
 def check_meter_drag(browser, url):

@@ -45,6 +45,12 @@ export function installSettings(read: (key: string) => string | null, write: (ke
   const preview = document.getElementById("meter-preview")!;
   const track = document.getElementById("preview-track")!;
   const marker = document.getElementById("preview-marker")!;
+  const previewScreen = document.getElementById("preview-screen")!;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0) {
+      preview.style.setProperty("--preview-scale", String(entry.contentRect.width / previewScreen.offsetWidth));
+    }
+  }).observe(preview);
   const wide = matchMedia("(min-aspect-ratio: 6/5)");
   let position = savedPosition(read("meter-position"));
   function display() {
@@ -75,11 +81,12 @@ export function installSettings(read: (key: string) => string | null, write: (ke
   function move(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.id) return;
     const bounds = track.getBoundingClientRect();
+    const markerBounds = marker.getBoundingClientRect();
     const percent = (offset: number, room: number) =>
       Math.round(100 * Math.min(1, Math.max(0, offset / Math.max(1, room))));
     position = {
-      x: percent(e.clientX - bounds.left - drag.dx, bounds.width - marker.offsetWidth),
-      y: percent(e.clientY - bounds.top - drag.dy, bounds.height - marker.offsetHeight),
+      x: percent(e.clientX - bounds.left - drag.dx, bounds.width - markerBounds.width),
+      y: percent(e.clientY - bounds.top - drag.dy, bounds.height - markerBounds.height),
     };
     display();
   }

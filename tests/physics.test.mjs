@@ -143,3 +143,52 @@ test("opposite taps can recover the first actual brake and continue for a minute
   assert.equal(s.mode, "ride");
   assert.ok(s.distance > 80);
 });
+
+test("wind starts at 150 m and every 65 m afterward, with 180 fixed steps and no retrigger while stopped", () => {
+  for (const [index, mark] of [150, 215, 280, 345].entries()) {
+    const s = { ...newRun(), origin: mark - 1, local: 0.96, distance: mark - 0.04,
+      scoreCm: mark * 100 - 4, speed: tuning.speed, roll: 0, pitch: 0 };
+    step(s);
+    assert.ok(s.scoreCm < mark * 100);
+    assert.equal(s.windTicks, 0);
+    step(s);
+    assert.ok(s.scoreCm >= mark * 100);
+    assert.equal(s.windTicks, 180);
+    const direction = s.windDirection;
+    assert.equal(Math.sign(direction.x), [0, 1, -1, -1][index]);
+    for (let i = 1; i <= 180; i++) {
+      // Keep a braking rider at this mark without crossing another threshold.
+      Object.assign(s, { roll: 0, pitch: 0.2, rollRate: 0, pitchRate: 0, mode: "brake" });
+      step(s);
+      assert.equal(s.windDirection, direction);
+      assert.equal(s.windTicks, 180 - i);
+    }
+    step(s);
+    assert.equal(s.windTicks, 0);
+  }
+});
+
+test("wind pushes over time, halves tap impulses and lets the rider carry momentum after it stops", () => {
+  const base = { ...newRun(), roll: 0.11, pitch: -0.03, distance: 216, scoreCm: 21600, mode: "brake" };
+  const tap = { x: -0.8, forward: -0.6 };
+  const normal = { ...base }, normalTap = { ...base };
+  step(normal);
+  step(normalTap, [tap]);
+  const windy = { ...base, windTicks: 1, windDirection: { x: 0.8, forward: 0.6 } }, one = { ...windy }, two = { ...windy };
+  step(windy);
+  step(one, [tap]);
+  step(two, [tap, tap]);
+  for (const rate of ["rollRate", "pitchRate"]) {
+    assert.ok(windy[rate] > normal[rate]);
+    const correction = normalTap[rate] - normal[rate];
+    assert.ok(Math.abs(one[rate] - windy[rate] - correction / 2) < 1e-12);
+    assert.ok(Math.abs(two[rate] - windy[rate] - correction) < 1e-12);
+  }
+  assert.ok(one.roll > 0.10);
+  assert.equal(one.windTicks, 0);
+  const after = { ...one }, afterTap = { ...one };
+  step(after);
+  step(afterTap, [tap]);
+  assert.ok(after.roll > 0.10);
+  assert.ok(Math.abs(afterTap.rollRate - after.rollRate - (normalTap.rollRate - normal.rollRate)) < 1e-12);
+});

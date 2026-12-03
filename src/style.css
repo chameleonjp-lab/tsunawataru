@@ -197,7 +197,7 @@ em {
   font: bold 22px Georgia;
   min-width: 46px;
 }
-#meter-area {
+.meter-area {
   flex: 1;
   position: relative;
   min-height: 0;
@@ -205,7 +205,7 @@ em {
   margin: 8px max(20px, env(safe-area-inset-right))
     max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
-.instrument, #preview-marker {
+.instrument {
   position: absolute;
   left: var(--meter-x);
   top: var(--meter-y);
@@ -217,7 +217,7 @@ em {
   pointer-events: none;
   min-width: 84px;
 }
-#gauge {
+.gauge {
   position: relative;
   border: 1px solid #687e72;
   border-radius: 50%;
@@ -228,13 +228,40 @@ em {
     linear-gradient(90deg, transparent 49%, #48645e65 49% 51%, transparent 51%),
     linear-gradient(transparent 49%, #48645e65 49% 51%, transparent 51%);
 }
+#wind-arrow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #8bcff1;
+  fill-opacity: 0.68;
+  stroke: #23567e;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.gauge.wind-active { border-color: #487a9c; }
+.gauge.wind-lit {
+  border-color: #175a87;
+  box-shadow: 0 0 0 2px #72bce9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gauge.wind-active { border-color: #175a87; box-shadow: 0 0 0 2px #72bce9; }
+}
+.gauge.rim-off { border-color: transparent; box-shadow: none; }
 .ring {
   position: absolute;
-  border: 1px dashed #56786c88;
-  border-radius: 50%;
-  inset: 23%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #56786c99;
+  stroke-width: 1;
+  stroke-dasharray: 5 5;
 }
-#dot {
+.gauge.half-ring .ring { stroke-dasharray: 5 15; }
+.gauge.no-ring .ring { visibility: hidden; }
+.gauge-dot {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -245,7 +272,7 @@ em {
   border-radius: 50%;
   margin: -5px;
 }
-#motion {
+.motion {
   font-size: 11px;
   font-weight: 700;
 }
@@ -471,30 +498,66 @@ dialog label {
 dialog input {
   accent-color: var(--orange);
 }
-#settings { overflow-y: auto; overscroll-behavior: contain; }
+#settings {
+  width: min(94vw, 400px);
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.camera-options label { display: inline-flex; margin-inline-end: 6px; }
 .settings-groups { display: grid; gap: 8px; margin-bottom: 12px; }
 #settings fieldset { margin: 0; min-width: 0; padding: 3px 12px 8px; }
 .sound-options label { display: inline-flex; margin-right: 8px; }
-.position-options label { justify-content: space-between; min-height: 38px; }
-.position-options input { width: 55%; min-width: 0; margin: 0; }
+.position-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.position-controls { display: grid; gap: 10px; }
+.position-controls label { display: grid; align-content: center; gap: 0; }
+.position-controls input { width: 100%; height: 30px; min-width: 0; margin: 0; }
+.position-controls button { overflow-wrap: anywhere; }
 #meter-preview {
   position: relative;
-  height: clamp(70px, 14dvh, 115px);
-  border-radius: 6px;
-  background: linear-gradient(#c6dadb, #e6e6d3 58%, #bccdbb);
-  border: 1px solid #80978d;
+  width: min(100%, clamp(115px, 23dvh, 184px));
+  aspect-ratio: 402 / 700;
+  margin: 4px auto;
+  overflow: hidden;
+  --preview-view: url("./assets/preview-rear.webp");
   touch-action: none;
   cursor: crosshair;
 }
-#preview-track { position: absolute; inset: 4px; }
-#preview-marker {
-  width: 23px;
-  height: 23px;
-  border: 1px solid #51675e;
-  border-radius: 50%;
-  background: radial-gradient(circle, #ad4428 0 2px, #fff5df 3px 6px, #acb7a7 7px, #fff5df 8px);
+#settings:has(input[value="high"]:checked) #meter-preview { --preview-view: url("./assets/preview-high.webp"); }
+#settings:has(input[value="top"]:checked) #meter-preview { --preview-view: url("./assets/preview-top.webp"); }
+#meter-preview::before, #meter-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
   pointer-events: none;
 }
+#meter-preview::before { background: #c6dadb var(--preview-view) center / cover; }
+#meter-preview::after { border: 1px solid #536e68; }
+/* Use the same HUD and movement area as a 402 × 700 portrait game. */
+#preview-screen {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: flex;
+  flex-direction: column;
+  width: 402px;
+  height: 700px;
+  transform: scale(var(--preview-scale));
+  transform-origin: top left;
+  pointer-events: none;
+}
+.preview-pause {
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  pointer-events: none;
+}
+#preview-marker { box-shadow: 0 0 0 2px #3c5856; }
 #meter-reset { width: 100%; }
 @media (min-width: 600px) and (max-height: 550px) {
   #settings { width: min(92vw, 640px); padding: 12px 18px; }
