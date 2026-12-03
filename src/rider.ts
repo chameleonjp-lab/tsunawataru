@@ -1,5 +1,5 @@
 import * as T from "three";
-import { tuning, type Run } from "./physics";
+import { tyreContact, type Run } from "./physics";
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const point = (o: T.Object3D) => o.getWorldPosition(v());
 const quat = (o: T.Object3D) => o.getWorldQuaternion(new T.Quaternion());
@@ -133,17 +133,13 @@ export function mountRider(bike: T.Object3D, rider: T.Object3D) {
   function pose(s: Run) {
     const t = s.fallTime;
     const slip = Math.sin(s.roll) || 0.12;
-    // Vertical extent of a round tyre with a banked axle (torus major + tube radius).
-    const tubeRadius = tuning.tyreWidth / 2;
-    const bank = Math.cos(s.roll);
-    const tyreDepth = (tuning.radius - tubeRadius) * bank + tubeRadius;
-    const axleLift = tyreDepth - tuning.radius * bank * Math.cos(s.pitch);
+    const contact = tyreContact(s.roll, s.pitch, s.lateral);
     // At release both roots have their last mounted transform. Only the air phase separates them.
     for (const group of [cycle, body]) {
       const isRider = group === body;
       group.position.set(
         s.lateral + (s.lateralRate + slip * (isRider ? 0.83 : 0.38)) * t,
-        axleLift - 4.905 * t * t,
+        contact.lift - 4.905 * t * t,
         -s.speed * t,
       );
       group.rotation.set(

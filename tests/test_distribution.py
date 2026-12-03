@@ -1,4 +1,5 @@
 """Check the Vite output and prove that broken copies fail these checks."""
+import hashlib
 import json
 import shutil
 import struct
@@ -10,6 +11,8 @@ from urllib.parse import urljoin, urlsplit
 
 BUILD = Path(__file__).resolve().parents[1] / "dist"
 PROJECT = "/tsunawataru/"
+# Digest of the verified, volume-adjusted recording shipped with this game.
+RIDE_MUSIC_SHA256 = "f4ff820cddf6b5dff9f5ed49f04e110c5caffe6f692bb78972d82bc8dfc68a04"
 
 
 class EntryPoint(HTMLParser):
@@ -54,6 +57,10 @@ def check_build(root):
             if path.suffix != suffix or not path.is_file() or not path.stat().st_size:
                 raise ValueError(f"index.html: missing {suffix} asset: {ref}")
 
+    music = root / "audio" / "ring-of-fortune.mp3"
+    if hashlib.sha256(music.read_bytes()).hexdigest() != RIDE_MUSIC_SHA256:
+        raise ValueError(f"{music.name}: recording is incomplete or changed")
+
     vertices = {}
     for name in ("unicycle", "rider", "rider-low"):
         model = read_model(root / "models" / f"{name}.glb")
@@ -80,6 +87,12 @@ class DistributionTests(unittest.TestCase):
     def test_missing_desktop_rider(self):
         (self.models / "rider.glb").unlink()
         with self.assertRaisesRegex(FileNotFoundError, "rider[.]glb"):
+            check_build(self.copy)
+
+    def test_corrupt_ride_music(self):
+        music = self.copy / "audio" / "ring-of-fortune.mp3"
+        music.write_bytes(b"not playable")
+        with self.assertRaisesRegex(ValueError, "ring-of-fortune[.]mp3"):
             check_build(self.copy)
 
     def test_truncated_unicycle(self):

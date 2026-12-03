@@ -1,7 +1,4 @@
-const music = new Audio();
-music.loop = true;
-music.preload = "none";
-music.src = new URL("audio/ring-of-fortune.mp3", document.baseURI).href;
+const music = document.querySelector<HTMLAudioElement>("#ride-music")!;
 export function startMusic(restart = false) {
   if (restart) music.currentTime = 0;
   void music.play().catch(() => {});
@@ -78,18 +75,14 @@ export function installInputFeedback(surface: HTMLElement) {
   ]) {
     document.addEventListener(event, cancel, { capture: true, passive: false });
   }
-  // iOS decides on history navigation at touchstart, before the first touchmove.
+  // Intercept edge gestures on the first contact, but let native buttons receive taps.
   document.addEventListener(
     "touchstart",
     (e) => {
       const x = e.changedTouches[0]?.clientX;
-      if (
-        surface.contains(e.target as Node) ||
-        e.touches.length > 1 ||
-        x < 20 ||
-        x > innerWidth - 20
-      )
-        cancel(e);
+      const atEdge = x < 20 || x > innerWidth - 20;
+      const control = e.target instanceof Element && e.target.closest("button, a, select, input, label");
+      if (surface.contains(e.target as Node) || e.touches.length > 1 || (atEdge && !control)) cancel(e);
     },
     { capture: true, passive: false },
   );

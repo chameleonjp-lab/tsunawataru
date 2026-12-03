@@ -32,7 +32,7 @@ jobs:
           "$RUNNER_TEMP/tsunawataru-recovery/bin/python" tests/milestones.py --url http://127.0.0.1:5173/tsunawataru/ --executable "$(command -v google-chrome)"
       - run: npm test
       - run: npm run build
-      - name: Check the build and five deliberately broken copies
+      - name: Check the build and deliberately broken models, page assets and audio
         run: python3 tests/test_distribution.py
       - name: Stamp the build
         run: git rev-parse HEAD > dist/revision.txt

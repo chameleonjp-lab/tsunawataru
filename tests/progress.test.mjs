@@ -47,6 +47,6 @@ test("score tiers, strict over-2km storm and share use this run", () => {
     new URL(shareURL("ja", "ツナワタル", 200001)).searchParams
       .get("text")
       .split("\n"),
-    [earnedTitle(200001, "ja"), "2000.01m進んだ！", "#ツナワタル", gameURL],
+    [earnedTitle(200001, "ja"), "2,000.01m進んだ！", "#ツナワタル", gameURL],
   );
 });

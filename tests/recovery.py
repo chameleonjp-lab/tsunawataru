@@ -18,29 +18,10 @@ with sync_playwright() as p:
                             is_mobile=True, has_touch=True, locale="ja-JP")
     page.goto(args.url, wait_until="networkidle")
     deviations = page.evaluate("""async () => {
-      const {loadRig} = await import('./src/scene.ts');
-      const {newRun} = await import('./src/physics.ts');
-      const errors = [];
-      for (const low of [true, false]) {
-        const rig = await loadRig(low);
-        const tyre = rig.root.getObjectByName('Wheel').children[0];
-        const points = tyre.geometry.attributes.position;
-        const v = tyre.position.clone();
-        for (const pitch of [-35,-30,-20,-10,0,10,20,30,35]) {
-          for (const roll of [-12,0,12]) {
-            rig.pose({...newRun(), mode:'brake', roll:roll*Math.PI/180, pitch:pitch*Math.PI/180});
-            rig.root.updateMatrixWorld(true);
-            let minY = Infinity;
-            for (let i=0; i<points.count; i++) {
-              minY = Math.min(minY, tyre.localToWorld(v.fromBufferAttribute(points,i)).y);
-            }
-            errors.push(minY*1000);
-          }
-        }
-      }
-      return [Math.min(...errors),Math.max(...errors)];
+      const {measureTyreContact} = await import('./tests/tyre-contact.js');
+      return measureTyreContact();
     }""")
-    assert max(abs(n) for n in deviations) < 1, deviations
+    assert deviations["min"] > -1 and deviations["max"] < 1, deviations
     # Reload inside the first fall update, before the results screen can save anything.
     page.evaluate("""() => {
       const motion = document.querySelector('#motion');

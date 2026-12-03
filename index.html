@@ -64,7 +64,10 @@
             rel="noopener noreferrer"
             data-label="7"
           ></a>
-          <div id="load" role="status"></div>
+          <div id="load" role="status" hidden>
+            <span id="loading-text" data-t="8"></span>
+            <button type="button" class="action" id="retry-load" data-t="9" hidden></button>
+          </div>
         </div>
       </section>
       <dialog id="ranking-detail" aria-labelledby="ranking-title">
@@ -148,6 +151,7 @@
         </div>
       </section>
     </main>
+    <audio id="ride-music" src="/audio/ring-of-fortune.mp3" preload="none" loop></audio>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
