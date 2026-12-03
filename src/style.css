@@ -216,6 +216,7 @@ em {
   text-align: center;
   pointer-events: none;
   min-width: 84px;
+  width: max-content;
 }
 .gauge {
   position: relative;
@@ -273,8 +274,20 @@ em {
   margin: -5px;
 }
 .motion {
+  display: block;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+/* Measure every localized state in this font, contributing width only. */
+.motion::before {
+  content: attr(data-states);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
 }
 #result,
 #paused {

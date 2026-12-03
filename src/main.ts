@@ -117,6 +117,10 @@ el("result-ranking").onclick = openRanking;
 
 function paintText() {
   document.documentElement.lang = lang;
+  const stateNames = [text(12), text(13), text(14)].join("\n");
+  document.querySelectorAll<HTMLElement>(".motion").forEach(label => {
+    label.dataset.states = stateNames;
+  });
   el("preview-distance").textContent = formatDistance(0, lang);
   select.value = lang;
   playerName.placeholder = rankingText[lang][0];
