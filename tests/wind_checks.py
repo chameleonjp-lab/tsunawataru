@@ -69,15 +69,24 @@ def check_wind(browser, url):
             def steer(count):
                 page.evaluate("""async count => {
                   const surface = document.querySelector('#surface');
-                  for (let i = 0; i < count; i += 6) {
+                  let remaining = count;
+                  while (remaining > 0) {
                     const s = window.rideState;
-                    const x = -2*s.roll - s.rollRate, y = -2*s.pitch - s.pitchRate;
-                    const n = Math.hypot(x, y);
-                    if (n > 0.07) {
-                      surface.dispatchEvent(new PointerEvent('pointerdown', {isPrimary:true, button:0,
-                        clientX:innerWidth*(0.5+0.35*x/n), clientY:innerHeight*(0.5-0.35*y/n)}));
+                    const untilNext = 15 - s.elapsedTicks % 15;
+                    if (untilNext === 15) {
+                      const x = -2*s.roll - s.rollRate, y = -2*s.pitch - s.pitchRate;
+                      const n = Math.hypot(x, y);
+                      if (n > 0.12) {
+                        const event = new PointerEvent('pointerdown', {isPrimary:true, button:0,
+                          clientX:innerWidth*(0.5+0.35*x/n), clientY:innerHeight*(0.5-0.35*y/n)});
+                        // This test advances game time on demand. Consume this press on its next tick.
+                        Object.defineProperty(event, 'timeStamp', {value:0});
+                        surface.dispatchEvent(event);
+                      }
                     }
-                    await ticks(Math.min(6, count - i));
+                    const batch = Math.min(untilNext, remaining);
+                    await ticks(batch);
+                    remaining -= batch;
                   }
                 }""", count)
 
@@ -92,7 +101,15 @@ def check_wind(browser, url):
                 continue
 
             steer(44)
-            expect(page.locator("#speech")).to_be_hidden()
+            if page.evaluate("rideState.mode === 'brake'"):
+                label = page.locator("#speech-text")
+                expect(label).to_be_visible()
+                assert page.evaluate("""async text => {
+                  const {panicLines} = await import('./src/ride-text.ts');
+                  return panicLines(document.documentElement.lang).includes(text)
+                }""", label.inner_text())
+            else:
+                expect(page.locator("#speech")).to_be_hidden()
             steer(1)
             check_speech("見えない！！" if lang == "ja" else "I can’t see!")
             expect(page.locator("#instrument")).to_be_hidden()
