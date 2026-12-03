@@ -172,6 +172,7 @@ def check_ranking_sync(browser, url):
                              is_mobile=True, has_touch=True) as context:
         starts = {}
         scores = []
+        unexpected_requests = []
         def rpc(route):
             name = route.request.url.rsplit("/", 1)[-1]
             data = route.request.post_data_json
@@ -184,8 +185,8 @@ def check_ranking_sync(browser, url):
                 scores.append(data)
                 route.fulfill(json=len(scores) > 1)
             else:
-                assert name == "lab_ranking_page_v1" and data["p_limit"] == 30
-                route.fulfill(json=[{"rank_no": 1, "display_name": "名<&>", "best_score": 9525}])
+                unexpected_requests.append(name)
+                route.fulfill(status=404, json={})
 
         def asset(route):
             local = urljoin(url, route.request.url[len(project):])
@@ -207,8 +208,7 @@ def check_ranking_sync(browser, url):
         page.locator("#send-retry").tap()
         expect(page.locator("#send-status")).to_have_text("ランキングに登録しました")
         assert len(scores) == 2 and scores[0] == scores[1]
-        page.locator("#top-ranking summary").tap()
-        expect(page.locator("#top-list li")).to_have_text("名<&> · 95.25 m")
+        expect(page.locator("#result").get_by_text("上位30人", exact=True)).to_have_count(0)
         page.locator("#back").tap()
         page.reload()
         expect(field).to_have_value(" うちゃ ")
@@ -216,6 +216,7 @@ def check_ranking_sync(browser, url):
         page.locator("#start").tap()
         expect(page.locator("#result")).to_be_visible(timeout=40_000)
         expect(page.locator("#send-feedback")).to_be_hidden()
+        expect(page.locator("#result").get_by_text("上位30人", exact=True)).to_have_count(0)
         assert len(starts) == 2 and len(scores) == 2
         assert any(row["p_player_id"] is None and row["p_name"] is None for row in starts.values())
         with context.expect_page() as new_page:
@@ -231,7 +232,8 @@ def check_ranking_sync(browser, url):
         new_page.value.close()
         page.bring_to_front()
         page.wait_for_function("!document.hidden")
-        print("Lab links, optional names, guest counting, distance, retries and top 30 verified")
+        assert not unexpected_requests, unexpected_requests
+        print("Guest and named results omit the leaderboard; submission, retry and detail links verified")
 
 
 def retry_broken_model(browser, url):

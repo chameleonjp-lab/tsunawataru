@@ -20,18 +20,6 @@ async function rpc(name: string, params: Record<string, unknown>) {
   return response.json();
 }
 
-export async function topDistances(): Promise<{ name: string; cm: number; rank: number }[]> {
-  const rows = await rpc("lab_ranking_page_v1", {
-    p_game_slug: "tsunawataru", p_tab: "best", p_offset: 0, p_limit: 30,
-  });
-  if (!Array.isArray(rows)) throw new Error("Invalid ranking");
-  return rows.map(row => {
-    if (typeof row.display_name !== "string" || !Number.isSafeInteger(row.best_score) ||
-        !Number.isSafeInteger(row.rank_no)) throw new Error("Invalid ranking entry");
-    return { name: row.display_name, cm: row.best_score, rank: row.rank_no };
-  });
-}
-
 export function createRanking(onStatus: (id: string, status: SendState) => void) {
   const pending = new Map<string, Entry>();
   const sending = new Set<string>();
