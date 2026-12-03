@@ -30,6 +30,7 @@ button {
   touch-action: manipulation;
 }
 button:focus-visible,
+a:focus-visible,
 select:focus-visible {
   outline: 3px solid #036266;
   outline-offset: 3px;
@@ -294,6 +295,7 @@ h2 {
   margin-bottom: 14px;
 }
 .personal {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   column-gap: 8px;
@@ -633,6 +635,26 @@ dialog input {
   position: relative;
   margin: auto;
 }
+.result-summary {
+  display: flow-root;
+}
+#result-view {
+  float: right;
+  width: clamp(64px, 20vw, 86px);
+  height: auto;
+  margin: 0 0 6px 12px;
+  border: 1px solid #647b6f;
+  border-radius: 8px;
+}
+.result-summary .earned, .result-summary h2 {
+  display: flow-root;
+}
+/* Keep the unit with the number. Use the full row when the photo leaves too little space. */
+.result-summary .score {
+  display: inline-block;
+  width: max-content;
+  max-width: 100%;
+}
 .earned {
   color: #884223;
   font-weight: 750;
@@ -646,9 +668,13 @@ dialog input {
 }
 .distance-value {
   color: #173e39;
-  font: 700 clamp(30px, 8.5vw, 40px) / 1.15 system-ui, sans-serif;
+  font: 700 clamp(32px, 9vw, 44px) / 1.15 system-ui, sans-serif;
   font-variant-numeric: lining-nums tabular-nums;
   overflow-wrap: anywhere;
+}
+.best.distance-value {
+  color: #5a6c63;
+  font-size: clamp(21px, 5.3vw, 25px);
 }
 .distance-value em {
   font: 500 0.5em/1 system-ui, sans-serif;
@@ -656,6 +682,11 @@ dialog input {
 #home-share, #result-share {
   color: white;
   background: #202526;
+  box-shadow: inset 0 -2px #090c0d;
+  text-align: center;
+}
+#home-share:active, #result-share:active {
+  background: #394342;
 }
 #player-name {
   width: min(100%, 400px);
@@ -821,12 +852,20 @@ dialog input {
   background: #fffae9; color: #183e39; border: 1px solid #728578; border-radius: 10px;
   font-weight: 700; text-align: center; pointer-events: none;
 }
+#lesson-text {
+  max-width: calc(100% - 2 * max(12px, env(safe-area-inset-left), env(safe-area-inset-right)));
+  line-height: 1.4;
+  text-wrap: balance;
+}
+#lesson[data-target-above] #lesson-text {
+  top: 57%;
+}
 #ride-notice { top: max(17px, env(safe-area-inset-top)); left: auto; right: max(79px, calc(env(safe-area-inset-right) + 67px)); transform: none; max-width: min(calc(100vw - 215px), 24rem); font-size: clamp(12px, 3vw, 18px); }
 #meter-area { position: relative; }
 body.blackout #vista { background: black; }
 body.blackout #alps, body.blackout #next-alps, body.blackout .middle,
 body.blackout #game .meter, body.blackout #ride-notice { visibility: hidden; }
-.resultcard.record::before {
-  content: "🏆"; position: absolute; top: 12%; right: 8%; font-size: clamp(76px, 20vw, 126px);
-  opacity: .14; line-height: 1; pointer-events: none;
+.resultcard.record .personal::before {
+  content: "🏆"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  font-size: 36px; opacity: .14; line-height: 1; pointer-events: none;
 }

@@ -114,6 +114,12 @@ def play(browser, url, mobile):
         distance = page.locator("#total").inner_text()
         assert float(distance) > 0, distance
         expect(page.locator("#result .best")).to_have_text(distance + " m")
+        photo = page.locator("#result-view")
+        expect(photo).to_have_attribute("alt", "後ろ斜め上")
+        assert photo.evaluate("""async e => {
+            await e.decode();
+            return e.naturalWidth === 288 && e.naturalHeight === 288;
+        }""")
         assert page.locator("#earned").inner_text()
         expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
         press("#again")
@@ -295,7 +301,7 @@ def check_sharing(browser, url):
     for screen, viewport in [("home", {"width": 402, "height": 700}),
                              ("result", {"width": 700, "height": 402})]:
         with browser.new_context(locale="ja-JP", viewport=viewport, is_mobile=True, has_touch=True) as context:
-            context.route("https://twitter.com/intent/tweet?*",
+            context.route("https://x.com/intent/tweet?*",
                           lambda route: route.fulfill(content_type="text/html", body="<title>X</title>"))
             context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
             page = context.new_page()
@@ -306,12 +312,13 @@ def check_sharing(browser, url):
                 page.locator("#start").tap()
                 expect(page.locator("#result")).to_be_visible(timeout=40_000)
                 lines = [page.locator("#earned").inner_text(), page.locator("#total").inner_text() + "m進んだ！"]
-            button = page.locator("#" + screen).get_by_role("button", name="Xにシェア", exact=True)
+            button = page.locator("#" + screen).get_by_role("link", name="Xにシェア", exact=True)
             expect(button).to_be_in_viewport(ratio=1)
+            bounds = button.bounding_box()
             with context.expect_page() as opened:
-                button.tap()
+                button.tap(position={"x": 6, "y": bounds["height"] / 2})
             popup = opened.value
-            popup.wait_for_url("https://twitter.com/intent/tweet?*")
+            popup.wait_for_url("https://x.com/intent/tweet?*")
             intent = urlparse(popup.url)
             assert parse_qs(intent.query)["text"][0].splitlines() == [
                 *lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]

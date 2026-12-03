@@ -29,12 +29,10 @@ with sync_playwright() as p:
 
     page.route("**/src/physics.ts*", start_at_finish)
     page.add_init_script("localStorage.setItem('tsunawataru.v1.bestCm','200001')")
-    page.add_init_script("window.open = url => { window.lastShare = url; return null; }")
 
     def result_share_text():
-        page.evaluate("window.lastShare = null")
-        page.locator("#result-share").tap()
-        return parse_qs(urlparse(page.evaluate("window.lastShare")).query)["text"][0]
+        href = page.locator("#result-share").get_attribute("href")
+        return parse_qs(urlparse(href).query)["text"][0]
 
     page.goto(args.url, wait_until="networkidle")
     for cm, tier, storm in [(49999,0,False),(50000,1,False),(100000,2,False),(150000,3,False),
@@ -51,9 +49,19 @@ with sync_playwright() as p:
         score, card = (page.locator(sel).bounding_box() for sel in ("#total",".resultcard"))
         assert card["x"] <= score["x"] and score["x"]+score["width"] <= card["x"]+card["width"]
     print("8 real result screens, strict storm boundary, share text and reset on retry")
-    for lang in page.locator("#lang option").evaluate_all("options => options.map(o => o.value)"):
+    views = ("rear", "high", "top")
+    languages = page.locator("#lang option").evaluate_all("options => options.map(o => o.value)")
+    for i, lang in enumerate(languages):
         page.locator("#back").tap()
         page.locator("#lang").select_option(lang)
+        if i < len(views):
+            width, height = [(320, 568), (700, 402), (402, 700)][i]
+            page.set_viewport_size({"width": width, "height": height})
+            page.locator("#settings-open").tap()
+            camera = page.locator(f'input[name="view"][value="{views[i]}"]')
+            camera.check()
+            view_label = camera.locator("..").inner_text()
+            page.locator("#settings form button").tap()
         expected = page.evaluate("""lang => new Intl.NumberFormat(lang, {
             minimumFractionDigits: 2, maximumFractionDigits: 2
         }).format(2000.01)""", lang)
@@ -61,13 +69,26 @@ with sync_playwright() as p:
         page.locator("#start").tap()
         expect(page.locator("#result")).to_be_visible()
         expect(page.locator("#total")).to_have_text(expected)
+        image = page.locator("#result-view")
+        if i < len(views):
+            expect(image).to_have_attribute("alt", view_label)
+            src = image.evaluate("async e => { await e.decode(); return e.currentSrc; }")
+            assert f"result-{views[i]}.webp" in src, src
+            assert page.locator(".score").evaluate("""e => {
+                const number = e.querySelector('#total').getBoundingClientRect();
+                const unit = e.querySelector('em').getBoundingClientRect();
+                const photo = document.querySelector('#result-view').getBoundingClientRect();
+                return unit.top < number.bottom && unit.left >= number.right
+                    && (unit.right <= photo.left || number.top >= photo.bottom);
+            }"""), (width, height, lang)
         expect(page.locator(".best")).to_have_text(expected + " m")
         assert page.locator("#meters").text_content() == expected
         assert expected in result_share_text().splitlines()[1]
         total, best = page.locator("#total, #best-distance").evaluate_all("""nodes => nodes.map(node => {
             const style = getComputedStyle(node);
-            return [style.fontSize, style.fontFamily, style.fontWeight, style.fontVariantNumeric];
+            return [parseFloat(style.fontSize), style.fontFamily, style.fontWeight, style.fontVariantNumeric, style.color];
         })""")
-        assert total == best and "tabular-nums" in total[3] and "lining-nums" in total[3], (lang, total, best)
+        assert total[0] > best[0] and total[4] != best[4], (lang, total, best)
+        assert total[1:4] == best[1:4] and "tabular-nums" in total[3] and "lining-nums" in total[3]
     print("HUD, result, saved best and share agree in every supported language")
     browser.close()

@@ -195,7 +195,7 @@ export function shareURL(lang: Lang, gameName: string, cm?: number) {
             formatDistance(cm, lang) + (lang === "ja" ? "m" : " m"),
           ),
         ];
-  const intent = new URL("https://twitter.com/intent/tweet");
+  const intent = new URL("https://x.com/intent/tweet");
   intent.searchParams.set(
     "text",
     [...lines, "#ツナワタル", gameURL].join("\n"),

@@ -5,6 +5,14 @@ from playwright.sync_api import expect
 def complete_lesson(page, mobile):
     target = page.locator("#lesson-target")
     expect(target).to_be_visible(timeout=25000)
+    assert page.locator("#lesson-text").evaluate("""e => {
+        const text = new Range();
+        text.selectNodeContents(e);
+        const box = e.getBoundingClientRect();
+        const target = document.querySelector('#lesson-target').getBoundingClientRect();
+        return text.getClientRects().length === 1 && (box.bottom <= target.top || box.top >= target.bottom
+            || box.right <= target.left || box.left >= target.right);
+    }"""), "The first Japanese instruction should fit on one line and leave the target visible"
     score = page.locator("#meters").inner_text()
     box = target.bounding_box()
     x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2

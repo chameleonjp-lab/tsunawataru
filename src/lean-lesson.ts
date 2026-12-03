@@ -7,6 +7,7 @@ export function leanLesson(layer: HTMLElement) {
     const length = Math.hypot(s.roll, s.pitch);
     if (length < Math.PI / 60 || s.mode === "fall") return false;
     const x = -s.roll / length, y = s.pitch / length;
+    layer.toggleAttribute("data-target-above", y < 0);
     target = { x, forward: -y };
     // The hole and the input use the same normalised coordinates on every aspect ratio.
     const left = [2 * (x+y), 2 * (y-x)];
