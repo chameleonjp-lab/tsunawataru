@@ -46,29 +46,8 @@ def play(browser, url, mobile):
             else:
                 button.click()
 
-        def check_share(screen, expected_lines):
-            button = page.locator(screen).get_by_role("button", name="Xにシェア", exact=True)
-            expect(button).to_be_in_viewport(ratio=1)
-            with context.expect_page() as opened:
-                if mobile:
-                    button.tap()
-                else:
-                    button.click()
-            popup = opened.value
-            popup.wait_for_url("https://twitter.com/intent/tweet?*")
-            intent = urlparse(popup.url)
-            assert (intent.scheme, intent.netloc, intent.path) == ("https", "twitter.com", "/intent/tweet")
-            assert parse_qs(intent.query)["text"][0].splitlines() == [
-                *expected_lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
-            assert popup.evaluate("window.opener === null")
-            popup.close()
-            page.bring_to_front()
-            page.wait_for_function("!document.hidden")
-
         # The public-site smoke test must not add synthetic plays to the live counter.
         context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
-        context.route("https://twitter.com/intent/tweet?*",
-                      lambda route: route.fulfill(content_type="text/html", body="<title>X</title>"))
         page.on("response", record)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         response = page.goto(url, wait_until="networkidle")
@@ -123,7 +102,7 @@ def play(browser, url, mobile):
         assert float(distance) > 0, distance
         expect(page.locator("#result .best")).to_have_text(distance + " m")
         assert page.locator("#earned").inner_text()
-        check_share("#result", [page.locator("#earned").inner_text(), distance + "m進んだ！"])
+        expect(page.locator("#result-share")).to_be_in_viewport(ratio=1)
         press("#again")
         expect(page.locator("#game")).to_be_visible()
         assert float(page.locator("#meters").inner_text()) < float(distance)
@@ -136,9 +115,53 @@ def play(browser, url, mobile):
         for model in (expected_rider, "unicycle"):
             expected_url = urljoin(url, f"models/{model}.glb")
             assert expected_url in loaded, f"Model not loaded: {expected_url}"
-        check_share("#home", ["ツナワタル"])
         assert not errors, errors
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
+
+
+def check_sharing(browser, url):
+    # Test external tabs separately from the time-sensitive ride/pause/replay checks.
+    # Opening the OS composer backgrounds the game on mobile.
+    for screen, viewport in [("home", {"width": 402, "height": 700}),
+                             ("result", {"width": 700, "height": 402})]:
+        with browser.new_context(locale="ja-JP", viewport=viewport, is_mobile=True, has_touch=True) as context:
+            context.route("https://twitter.com/intent/tweet?*",
+                          lambda route: route.fulfill(content_type="text/html", body="<title>X</title>"))
+            context.route("**/rest/v1/rpc/tsunawataru_*", lambda route: route.fulfill(json=True))
+            page = context.new_page()
+            page.goto(url)
+            lines = ["ツナワタル"]
+            if screen == "result":
+                page.locator("#start").tap()
+                expect(page.locator("#result")).to_be_visible(timeout=40_000)
+                lines = [page.locator("#earned").inner_text(), page.locator("#total").inner_text() + "m進んだ！"]
+            button = page.locator("#" + screen).get_by_role("button", name="Xにシェア", exact=True)
+            expect(button).to_be_in_viewport(ratio=1)
+            with context.expect_page() as opened:
+                button.tap()
+            popup = opened.value
+            popup.wait_for_url("https://twitter.com/intent/tweet?*")
+            intent = urlparse(popup.url)
+            assert parse_qs(intent.query)["text"][0].splitlines() == [
+                *lines, "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
+            assert popup.evaluate("window.opener === null")
+            popup.close()
+            page.bring_to_front()
+            expect(page.locator("#" + screen)).to_be_visible()
+            # An unattended ride is short. Observe its start even if tab activation delays the test process.
+            page.evaluate("""() => {
+                window.startedAfterShare = false;
+                const observer = new MutationObserver(() => {
+                    if (document.body.classList.contains("game")) {
+                        window.startedAfterShare = true;
+                        observer.disconnect();
+                    }
+                });
+                observer.observe(document.body, {attributes: true, attributeFilter: ["class"]});
+            }""")
+            page.locator("#start" if screen == "home" else "#again").tap()
+            page.wait_for_function("window.startedAfterShare", polling=100)
+    print("Both X buttons open the expected new tab, preserve the screen and allow another ride")
 
 
 def check_ranking_sync(browser, url):
@@ -174,12 +197,6 @@ def check_ranking_sync(browser, url):
         page.goto(project)
         field = page.get_by_placeholder("名前(任意)", exact=True)
         expect(field).to_be_visible()
-        with context.expect_page() as new_page:
-            page.locator("#ranking").tap()
-        new_page.value.wait_for_url(detail)
-        new_page.value.close()
-        page.bring_to_front()
-        page.wait_for_function("!document.hidden")
         field.fill(" うちゃ ")
         page.locator("#start").tap()
         expect(page.locator("#result")).to_be_visible(timeout=40_000)
@@ -192,12 +209,6 @@ def check_ranking_sync(browser, url):
         assert len(scores) == 2 and scores[0] == scores[1]
         page.locator("#top-ranking summary").tap()
         expect(page.locator("#top-list li")).to_have_text("名<&> · 95.25 m")
-        with context.expect_page() as new_page:
-            page.locator("#result-ranking").tap()
-        new_page.value.wait_for_url(detail)
-        new_page.value.close()
-        page.bring_to_front()
-        page.wait_for_function("!document.hidden")
         page.locator("#back").tap()
         page.reload()
         expect(field).to_have_value(" うちゃ ")
@@ -207,6 +218,19 @@ def check_ranking_sync(browser, url):
         expect(page.locator("#send-feedback")).to_be_hidden()
         assert len(starts) == 2 and len(scores) == 2
         assert any(row["p_player_id"] is None and row["p_name"] is None for row in starts.values())
+        with context.expect_page() as new_page:
+            page.locator("#result-ranking").tap()
+        new_page.value.wait_for_url(detail)
+        new_page.value.close()
+        page.bring_to_front()
+        page.wait_for_function("!document.hidden")
+        page.goto(project)
+        with context.expect_page() as new_page:
+            page.locator("#ranking").tap()
+        new_page.value.wait_for_url(detail)
+        new_page.value.close()
+        page.bring_to_front()
+        page.wait_for_function("!document.hidden")
         print("Lab links, optional names, guest counting, distance, retries and top 30 verified")
 
 
@@ -285,6 +309,7 @@ def main():
                     for mobile in (True, False):
                         play(browser, url, mobile)
                     retry_broken_model(browser, url)
+                    check_sharing(browser, url)
                     check_ranking_sync(browser, url)
                     check_start_controls(browser, url)
         finally:
