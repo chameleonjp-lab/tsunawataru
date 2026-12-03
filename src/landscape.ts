@@ -28,7 +28,7 @@ const colours = [
   ["#887d97", "#e7bcc3", "#797684"],
   ["#9b9fac", "#fcceb9", "#7b8786"],
 ];
-function paintAlps(
+export function paintAlps(
   canvas: HTMLCanvasElement,
   w: number,
   h: number,

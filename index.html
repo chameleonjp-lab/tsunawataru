@@ -98,9 +98,10 @@
           <legend data-setting="3"></legend>
           <div class="position-editor">
             <div id="meter-preview" aria-hidden="true">
+              <canvas id="preview-live" hidden></canvas>
               <div id="preview-screen">
                 <div class="hud">
-                  <div class="meter"><small data-t="5"></small><b>0.00 <em>m</em></b></div>
+                  <div class="meter"><small data-t="5"></small><b><span id="preview-distance"></span> <em>m</em></b></div>
                   <span class="round preview-pause"><span class="pause-icon"></span></span>
                 </div>
                 <div id="preview-track" class="meter-area">
@@ -112,6 +113,10 @@
               </div>
             </div>
             <div class="position-controls">
+              <div id="preview-notice" role="status" hidden>
+                <span id="preview-loading" data-t="8"></span>
+                <button type="button" id="preview-retry" class="action" data-t="9" hidden></button>
+              </div>
               <label><span data-setting="4"></span><input type="range" id="meter-x" min="0" max="100" /></label>
               <label><span data-setting="5"></span><input type="range" id="meter-y" min="0" max="100" /></label>
               <button type="button" class="action" id="meter-reset" data-setting="6"></button>

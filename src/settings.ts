@@ -27,7 +27,11 @@ function savedPosition(raw: string | null): Position | null {
     return p && valid(p.x) && valid(p.y) ? { x: p.x, y: p.y } : null;
   } catch { return null; }
 }
-export function installSettings(read: (key: string) => string | null, write: (key: string, value: string) => void) {
+export function installSettings(
+  read: (key: string) => string | null,
+  write: (key: string, value: string) => void,
+  drawPreview: (canvas: HTMLCanvasElement, aspect: number, width: number, height: number) => boolean,
+) {
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
   function soundToggle(id: string, apply: (enabled: boolean) => void) {
     const control = input(id);
@@ -46,11 +50,29 @@ export function installSettings(read: (key: string) => string | null, write: (ke
   const track = document.getElementById("preview-track")!;
   const marker = document.getElementById("preview-marker")!;
   const previewScreen = document.getElementById("preview-screen")!;
-  new ResizeObserver(([entry]) => {
-    if (entry.contentRect.width > 0) {
-      preview.style.setProperty("--preview-scale", String(entry.contentRect.width / previewScreen.offsetWidth));
-    }
-  }).observe(preview);
+  const viewport = document.querySelector("main")!;
+  const live = document.getElementById("preview-live") as HTMLCanvasElement;
+  const dialog = document.getElementById("settings") as HTMLDialogElement;
+  function refreshPreview() {
+    if (!dialog.open) return;
+    const width = viewport.clientWidth, height = viewport.clientHeight;
+    if (!width || !height) return;
+    const aspect = width / height;
+    preview.style.setProperty("--preview-aspect", String(aspect));
+    previewScreen.style.width = width + "px";
+    previewScreen.style.height = height + "px";
+    const box = preview.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    preview.style.setProperty("--preview-scale", String(box.width / width));
+    if (drag) cancelIfTrackMoved(track.getBoundingClientRect());
+    live.hidden = !drawPreview(live, aspect, box.width, box.height);
+    const fitsReference = width * 700 === height * 402;
+    preview.toggleAttribute("data-reference", fitsReference);
+    document.getElementById("preview-notice")!.hidden = !live.hidden || fitsReference;
+  }
+  const observer = new ResizeObserver(refreshPreview);
+  observer.observe(viewport);
+  observer.observe(preview);
   const wide = matchMedia("(min-aspect-ratio: 6/5)");
   let position = savedPosition(read("meter-position"));
   function display() {
@@ -77,10 +99,25 @@ export function installSettings(read: (key: string) => string | null, write: (ke
   wide.addEventListener("change", display);
   display();
 
-  let drag: { id: number; dx: number; dy: number; before: Position | null } | null = null;
+  let drag: { id: number; dx: number; dy: number; before: Position | null; track: DOMRect } | null = null;
+  function cancelDrag() {
+    if (!drag) return;
+    const { id, before } = drag;
+    drag = null;
+    position = before;
+    display();
+    if (preview.hasPointerCapture(id)) preview.releasePointerCapture(id);
+  }
+  function cancelIfTrackMoved(bounds: DOMRect) {
+    const start = drag?.track;
+    if (start && (bounds.x !== start.x || bounds.y !== start.y ||
+        bounds.width !== start.width || bounds.height !== start.height)) cancelDrag();
+  }
   function move(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.id) return;
     const bounds = track.getBoundingClientRect();
+    cancelIfTrackMoved(bounds);
+    if (!drag) return;
     const markerBounds = marker.getBoundingClientRect();
     const percent = (offset: number, room: number) =>
       Math.round(100 * Math.min(1, Math.max(0, offset / Math.max(1, room))));
@@ -95,7 +132,7 @@ export function installSettings(read: (key: string) => string | null, write: (ke
     const box = marker.getBoundingClientRect();
     const onMarker = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
     drag = { id: e.pointerId, dx: onMarker ? e.clientX - box.left : box.width / 2,
-      dy: onMarker ? e.clientY - box.top : box.height / 2, before: position };
+      dy: onMarker ? e.clientY - box.top : box.height / 2, before: position, track: track.getBoundingClientRect() };
     preview.setPointerCapture(e.pointerId);
     move(e);
   };
@@ -103,13 +140,12 @@ export function installSettings(read: (key: string) => string | null, write: (ke
   preview.onpointerup = e => {
     if (e.pointerId !== drag?.id) return;
     move(e);
+    if (!drag) return;
     drag = null;
     save();
   };
   preview.onlostpointercapture = preview.onpointercancel = e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    position = drag.before;
-    drag = null;
-    display();
+    if (e.pointerId === drag?.id) cancelDrag();
   };
+  return refreshPreview;
 }

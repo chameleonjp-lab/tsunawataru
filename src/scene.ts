@@ -4,7 +4,7 @@ import { windParticles } from "./wind";
 import { mountRider } from "./rider";
 import { newRun, type Run } from "./physics";
 import { cloudDigits } from "./clouds";
-import { landscapeLayers } from "./landscape";
+import { landscapeLayers, paintAlps } from "./landscape";
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const modelURL = (name: string) =>
   new URL("models/" + name + ".glb", document.baseURI).href;
@@ -88,6 +88,7 @@ export function makeScene(
     new T.CylinderGeometry(0.0175, 0.0175, 128, 16),
     new T.MeshStandardMaterial({ map: tex, roughness: 0.92 }),
   );
+  rope.material.allowOverride = false;
   rope.rotation.x = Math.PI / 2;
   rope.position.set(0, -0.0175, -46);
   scene.add(rope);
@@ -99,6 +100,7 @@ export function makeScene(
       metalness: 0.3,
       roughness: 0.46,
     });
+  brass.allowOverride = false;
   for (let i = 0; i < 24; i++) {
     const m = new T.Mesh(bandGeo, brass);
     m.rotation.x = Math.PI / 2;
@@ -115,9 +117,9 @@ export function makeScene(
   let lastScreen = "home";
   function view(home: boolean) {
     const tall = camera.aspect < 0.9;
-    camera.fov = home ? (tall ? 36 : 33) : tall ? 44 : 37;
-    camera.up.set(0, 1, 0);
     if (home) {
+      camera.fov = tall ? 36 : 33;
+      camera.up.set(0, 1, 0);
       camera.position.set(
         tall ? 3.1 : 3.65,
         tall ? 1.78 : 1.85,
@@ -125,7 +127,16 @@ export function makeScene(
       );
       const fullBackdrop = canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight;
       camera.lookAt(fullBackdrop ? v(0.9, 0.97, 1.05) : v(0, 0.98, 0));
-    } else if (cameraView === "top") {
+      camera.updateProjectionMatrix();
+    } else {
+      setRideCamera(camera);
+    }
+  }
+  function setRideCamera(camera: T.PerspectiveCamera) {
+    const tall = camera.aspect < 0.9;
+    camera.fov = tall ? 44 : 37;
+    camera.up.set(0, 1, 0);
+    if (cameraView === "top") {
       // Forward is world -Z. Set an explicit screen-up when looking straight down.
       camera.up.set(0, 0, -1);
       const halfFov = T.MathUtils.degToRad(camera.fov / 2);
@@ -146,6 +157,32 @@ export function makeScene(
       camera.lookAt(0, 0.93, -0.65);
     }
     camera.updateProjectionMatrix();
+  }
+  const previewCamera = new T.PerspectiveCamera(39, 1, camera.near, camera.far);
+  const silhouette = new T.MeshBasicMaterial({ color: 0x315551, fog: false });
+  function drawPreview(target: HTMLCanvasElement, aspect: number, width: number, height: number) {
+    if (!rig || renderer.getContext().isContextLost()) return false;
+    previewCamera.aspect = aspect;
+    setRideCamera(previewCamera);
+    paintAlps(target, width, height, 0, cameraView === "top");
+    const ctx = target.getContext("2d")!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "rgba(244,240,219,0.57)";
+    ctx.fillRect(0, 0, target.width, target.height);
+    // Settings are opened from home, where the rig is already in its starting pose.
+    // Copy this one frame synchronously and restore the home canvas before presentation.
+    const material = scene.overrideMaterial;
+    try {
+      scene.overrideMaterial = silhouette;
+      renderer.render(scene, previewCamera);
+      ctx.drawImage(canvas, 0, 0, target.width, target.height);
+    } finally {
+      scene.overrideMaterial = material;
+      renderer.render(scene, camera);
+    }
+    return true;
   }
   let lastDistance = 0;
   function resize() {
@@ -180,6 +217,7 @@ export function makeScene(
   return {
     resize,
     draw,
+    drawPreview,
     setView(value: typeof cameraView) { cameraView = value; view(lastScreen === "home"); },
     isContextLost: () => renderer.getContext().isContextLost(),
     async prepare() {

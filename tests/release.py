@@ -56,6 +56,17 @@ def play(browser, url, mobile):
         assert page.locator("#home .best").count() == 0
         expect(page.locator("#home-share")).to_be_in_viewport(ratio=1)
         press("#settings-open")
+        if mobile:
+            for view in ("rear", "high", "top"):
+                page.locator(f'input[name="view"][value="{view}"]').check()
+                image_size = page.locator("#meter-preview").evaluate("""async el => {
+                  const url = getComputedStyle(el, '::before').backgroundImage;
+                  const img = new Image();
+                  img.src = url.slice(5, -2);
+                  await img.decode();
+                  return [img.naturalWidth, img.naturalHeight, img.src];
+                }""")
+                assert image_size[:2] == [402, 700] and f"preview-{view}-" in image_size[2], image_size
         page.locator('input[value="high"]').check()
         press("#settings form button")
         press("#start")
@@ -117,6 +128,118 @@ def play(browser, url, mobile):
             assert expected_url in loaded, f"Model not loaded: {expected_url}"
         assert not errors, errors
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
+
+
+def check_preview_geometry(browser, url):
+    with browser.new_context(viewport={"width": 402, "height": 874}, is_mobile=True,
+                             has_touch=True, locale="de-DE") as context:
+        context.route("**/rest/v1/rpc/tsunawataru_*", lambda r: r.fulfill(json=True))
+        page = context.new_page()
+        for width, height in [(402, 874), (700, 402)]:
+            page.goto(url, wait_until="networkidle")
+            page.locator("#settings-open").tap()
+            page.set_viewport_size({"width": width, "height": height})
+            live = page.locator("#preview-live")
+            expect(live).to_be_visible()
+            page.wait_for_function("""() => {
+              const frame = document.querySelector('#meter-preview').getBoundingClientRect();
+              return Math.abs(frame.width / frame.height - innerWidth / innerHeight) < 0.002;
+            }""")
+            signatures = []
+            for view in ("high", "top", "rear"):
+                page.locator(f'[name="view"][value="{view}"]').check()
+                signatures.append(live.evaluate("""canvas => {
+                  const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+                  let count = 0, hash = 0;
+                  for(let i=0; i<pixels.length; i+=4) {
+                    if(Math.abs(pixels[i]-49)+Math.abs(pixels[i+1]-85)+Math.abs(pixels[i+2]-81)<16) {
+                      count++;
+                      hash = (Math.imul(hash, 31) + i/4) | 0;
+                    }
+                  }
+                  if(count < pixels.length / 400) throw Error('Missing rider silhouette');
+                  return hash;
+                }"""))
+            assert len(set(signatures)) == 3, signatures
+            page.locator("#meter-x").fill("50")
+            page.locator("#meter-y").fill("5")
+            distances = page.locator("#preview-distance").inner_text()
+            assert distances == "0,00"
+            predicted = page.locator("#meter-preview").evaluate("""frame => {
+              const f = frame.getBoundingClientRect(), r = document.querySelector('#preview-marker').getBoundingClientRect();
+              return [(r.x-f.x)*innerWidth/f.width, (r.y-f.y)*innerHeight/f.height,
+                      r.width*innerWidth/f.width, r.height*innerHeight/f.height];
+            }""")
+            if width > height:
+                # At this placement the meter overlaps the rider's head in the rear view.
+                # The old fixed portrait image showed clear sky here.
+                coverage = live.evaluate("""canvas => {
+                  const frame = canvas.getBoundingClientRect();
+                  const marker = document.querySelector('#preview-marker').getBoundingClientRect();
+                  const sx = canvas.width / frame.width, sy = canvas.height / frame.height;
+                  const pixels = canvas.getContext('2d').getImageData(
+                    (marker.x-frame.x)*sx, (marker.y-frame.y)*sy, marker.width*sx, marker.height*sy).data;
+                  let rider = 0;
+                  for (let i=0; i<pixels.length; i+=4)
+                    if (Math.abs(pixels[i]-49)+Math.abs(pixels[i+1]-85)+Math.abs(pixels[i+2]-81)<36) rider++;
+                  return rider/(pixels.length/4);
+                }""")
+                assert 0.35 < coverage < 0.8, coverage
+            page.locator("#settings form button").tap()
+            page.locator("#start").tap()
+            expect(page.locator("#game")).to_be_visible()
+            actual = page.locator("#instrument").bounding_box()
+            assert all(abs(actual[k]-v)<1 for k,v in zip(("x","y","width","height"),predicted)), (actual, predicted)
+    print("Tall portrait and landscape previews match the playing HUD, localized zero and three silhouettes")
+
+
+def check_interrupted_preview(browser, url):
+    with browser.new_context(viewport={"width": 402, "height": 700}, is_mobile=True, has_touch=True) as context:
+        page = context.new_page()
+        requests = []
+        context.route("**/rest/v1/rpc/tsunawataru_*", lambda r: (requests.append(r.request.url), r.fulfill(json=True)))
+        pending = []
+        page.route("**/models/rider-low.glb", lambda route: pending.append(route), times=1)
+        with page.expect_request("**/models/rider-low.glb"):
+            page.goto(url, wait_until="domcontentloaded")
+        page.locator("#settings-open").tap()
+        preview = page.locator("#meter-preview")
+        expect(preview).to_have_attribute("data-reference", "")
+        expect(page.locator("#preview-live")).to_be_hidden()
+        page.set_viewport_size({"width": 402, "height": 874})
+        expect(page.locator("#preview-loading")).to_be_visible()
+        assert preview.evaluate("e => getComputedStyle(e, '::before').backgroundImage") == "none"
+        assert len(pending) == 1
+        pending[0].fulfill(status=503, body="Model unavailable")
+        page.locator("#preview-retry").tap()
+        expect(page.locator("#preview-live")).to_be_visible(timeout=20000)
+        expect(page.locator("#preview-notice")).to_be_hidden()
+        assert not requests
+
+        x, y = page.locator("#meter-x"), page.locator("#meter-y")
+        x.fill("47")
+        y.fill("52")
+        marker = page.locator("#preview-marker")
+        marker.scroll_into_view_if_needed()
+        box = marker.bounding_box()
+        cx, cy = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.mouse.move(cx+8, cy+12)
+        assert (x.input_value(), y.input_value()) != ("47", "52")
+        page.set_viewport_size({"width": 700, "height": 402})
+        expect(x).to_have_value("47")
+        expect(y).to_have_value("52")
+        page.mouse.up()
+        page.reload(wait_until="networkidle")
+        page.locator("#settings-open").tap()
+        expect(x).to_have_value("47")
+        expect(y).to_have_value("52")
+        preview.tap(position={"x": 2, "y": 2})
+        expect(x).to_have_value("0")
+        expect(y).to_have_value("0")
+    print("Delayed settings model recovered after rotation; interrupted drag preserved the saved position")
+
 
 
 def check_sharing(browser, url):
@@ -310,6 +433,8 @@ def main():
                 with serve(args.dist) as url:
                     for mobile in (True, False):
                         play(browser, url, mobile)
+                    check_preview_geometry(browser, url)
+                    check_interrupted_preview(browser, url)
                     retry_broken_model(browser, url)
                     check_sharing(browser, url)
                     check_ranking_sync(browser, url)

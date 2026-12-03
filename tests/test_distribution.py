@@ -1,6 +1,7 @@
 """Check the Vite output and prove that broken copies fail these checks."""
 import hashlib
 import json
+import re
 import shutil
 import struct
 import unittest
@@ -43,6 +44,22 @@ def read_model(path):
     return json.loads(data[20:binary])
 
 
+def check_preview_assets(root, stylesheet):
+    refs = re.findall(r"""url\(["']?([^"')]+)["']?\)""", stylesheet.read_text())
+    for view in ("rear", "high", "top"):
+        matches = [ref for ref in refs if Path(ref).name.startswith(f"preview-{view}-") and ref.endswith(".webp")]
+        if len(matches) != 1:
+            raise ValueError(f"preview-{view}: missing or ambiguous stylesheet reference")
+        base = urljoin("https://pages.invalid" + PROJECT, stylesheet.relative_to(root).as_posix())
+        url = urlsplit(urljoin(base, matches[0]))
+        if url.netloc != "pages.invalid" or not url.path.startswith(PROJECT):
+            raise ValueError(f"preview-{view}: outside project path")
+        data = (root / url.path.removeprefix(PROJECT)).read_bytes()
+        if (len(data) < 20 or data[:4] != b"RIFF" or data[8:12] != b"WEBP"
+                or int.from_bytes(data[4:8], "little") + 8 != len(data)):
+            raise ValueError(f"preview-{view}: incomplete WebP image")
+
+
 def check_build(root):
     entry = EntryPoint()
     entry.feed((root / "index.html").read_text(encoding="utf-8"))
@@ -56,6 +73,9 @@ def check_build(root):
             path = root / url.path.removeprefix(PROJECT)
             if path.suffix != suffix or not path.is_file() or not path.stat().st_size:
                 raise ValueError(f"index.html: missing {suffix} asset: {ref}")
+
+            if suffix == ".css":
+                check_preview_assets(root, path)
 
     music = root / "audio" / "ring-of-fortune.mp3"
     if hashlib.sha256(music.read_bytes()).hexdigest() != RIDE_MUSIC_SHA256:
@@ -83,6 +103,20 @@ class DistributionTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.copy = shutil.copytree(BUILD, Path(temp.name) / "site")
         self.models = self.copy / "models"
+
+    def test_each_preview_image_is_required(self):
+        for view in ("rear", "high", "top"):
+            path, = self.copy.glob(f"assets/preview-{view}-*.webp")
+            data = path.read_bytes()
+            with self.subTest(view=view, failure="missing"):
+                path.unlink()
+                with self.assertRaisesRegex(FileNotFoundError, f"preview-{view}"):
+                    check_build(self.copy)
+            with self.subTest(view=view, failure="truncated"):
+                path.write_bytes(data[:-1])
+                with self.assertRaisesRegex(ValueError, f"preview-{view}: incomplete"):
+                    check_build(self.copy)
+            path.write_bytes(data)
 
     def test_missing_desktop_rider(self):
         (self.models / "rider.glb").unlink()
