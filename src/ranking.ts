@@ -40,7 +40,7 @@ export function installRanking(
     link.hidden = true;
     status.hidden = false;
     status.textContent = languages[lang][8];
-    const timer = window.setTimeout(() => attempt.abort(), 6000);
+    const timer = window.setTimeout(() => attempt.abort(), 15000);
     try {
       const response = await fetch(publicationURL, {
         headers: { apikey: publishableKey },
