@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  newRun,
+  step,
+  direction,
+  Clock,
+  STEP,
+  tuning,
+} from "../src/physics.ts";
+test("eight directions preserve signs, strength and momentum in both orientations", () => {
+  for (const [w, h] of [
+    [402, 700],
+    [700, 402],
+  ])
+    for (const x of [-1, 0, 1])
+      for (const y of [-1, 0, 1]) {
+        const dir = direction(
+          ((1 + x * 0.7) * w) / 2,
+          ((1 - y * 0.7) * h) / 2,
+          w,
+          h,
+        );
+        if (!x && !y) {
+          assert.equal(dir, null);
+          continue;
+        }
+        assert.ok(Math.abs(Math.hypot(dir.x, dir.forward) - 1) < 1e-9);
+        const s = { ...newRun(), roll: x * 0.08, pitch: y * 0.08 },
+          neutral = { ...s },
+          right = { ...s },
+          wrong = { ...s };
+        step(neutral);
+        step(right, [{ x: -dir.x, forward: -dir.forward }]);
+        step(wrong, [dir]);
+        const projection = (q) => q.rollRate * x + q.pitchRate * y;
+        assert.ok(projection(right) < projection(neutral));
+        assert.ok(projection(wrong) > projection(neutral));
+        assert.ok(Math.hypot(right.roll, right.pitch) > 0.04);
+      }
+});
+test("braking freezes travel and pedals; eight stable steps are needed to restart", () => {
+  const s = { ...newRun(), pitch: 0.19 };
+  step(s);
+  assert.equal(s.mode, "brake");
+  const old = s.wheel;
+  for (let i = 0; i < 5; i++) step(s);
+  assert.equal(s.wheel, old);
+  assert.equal(s.distance, 0);
+  Object.assign(s, { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0 });
+  for (let i = 0; i < 7; i++) step(s);
+  assert.equal(s.mode, "brake");
+  step(s);
+  assert.equal(s.mode, "ride");
+  assert.ok(s.distance > 0);
+});
+test("support loss and tilt freeze score at the previous supported step", () => {
+  for (const failure of [
+    { lateral: 0.06 },
+    { pitch: 0.67 },
+    { pitch: -0.67 },
+    { roll: 0.67 },
+    { roll: -0.67 },
+  ]) {
+    const s = newRun();
+    for (let i = 0; i < 30; i++) step(s);
+    const previous = s.scoreCm;
+    Object.assign(s, failure);
+    step(s);
+    assert.equal(s.mode, "fall");
+    for (let i = 0; i < 120; i++) step(s, [{ x: 1, forward: 0 }]);
+    assert.equal(s.scoreCm, previous);
+  }
+});
+test("fixed time with stamped inputs yields the same transitions at 30/60/120 Hz", () => {
+  function play(hz) {
+    const s = newRun(),
+      clock = new Clock(),
+      events = [];
+    clock.queue = [
+      { at: 0.8, dir: { x: -1, forward: 0 } },
+      { at: 1.8, dir: { x: 0, forward: 1 } },
+    ];
+    for (let i = 0; i < 10 * hz; i++)
+      clock.advance(1 / hz, (taps) => {
+        const old = s.mode;
+        step(s, taps);
+        if (old !== s.mode) events.push([clock.tick, s.mode]);
+      });
+    assert.equal(s.mode, "fall");
+    return [events, s.scoreCm, clock.tick];
+  }
+  assert.deepEqual(play(30), play(60));
+  assert.deepEqual(play(60), play(120));
+});
+test("distance across 10 km and wheel circumference use the same unrounded advance", () => {
+  const s = {
+    ...newRun(),
+    origin: 9984,
+    local: 31.99,
+    speed: tuning.speed,
+    roll: 0,
+    pitch: 0,
+  };
+  step(s);
+  assert.equal(s.origin, 10016);
+  assert.ok(s.local > 0);
+  assert.ok(Math.abs(s.distance - (10015.99 + STEP * tuning.speed)) < 1e-8);
+  const t = newRun();
+  for (let i = 0; i < 180; i++) {
+    t.roll = t.pitch = t.rollRate = t.pitchRate = 0;
+    step(t);
+  }
+  assert.ok(Math.abs(t.distance - t.wheel * tuning.radius) < 0.001);
+  assert.ok(t.wheel > Math.PI * 2);
+});
+test("opposite taps can recover the first actual brake and continue for a minute", () => {
+  const s = newRun();
+  let started = false,
+    recovered = false;
+  for (let tick = 0; tick < 3600; tick++) {
+    if (s.mode === "brake") started = true;
+    const x = s.roll * 2 + s.rollRate,
+      forward = s.pitch * 2 + s.pitchRate,
+      n = Math.hypot(x, forward);
+    const correct = started && tick % 9 === 0 && n > 0.11;
+    step(s, correct ? [{ x: -x / n, forward: -forward / n }] : []);
+    if (started && s.mode === "ride") recovered = true;
+  }
+  assert.ok(started && recovered);
+  assert.equal(s.mode, "ride");
+  assert.ok(s.distance > 80);
+});
