@@ -1,0 +1,19 @@
+{
+  "name": "tsunawataru",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --base=/tsunawataru/",
+    "build": "tsc --noEmit && vite build --base=./",
+    "test": "node --experimental-strip-types --test tests/physics.test.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "7.2.2"
+  }
+}

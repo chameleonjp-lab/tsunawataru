@@ -1,0 +1,141 @@
+import * as T from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mountRider } from "./rider";
+import { newRun, type Run } from "./physics";
+import { paintAlps } from "./landscape";
+const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const modelURL = (name: string) =>
+  new URL("models/" + name + ".glb", document.baseURI).href;
+const loader = new GLTFLoader();
+export async function loadRig(low: boolean) {
+  const [bike, rider] = await Promise.all(
+    ["unicycle", low ? "rider-low" : "rider"].map((n) =>
+      loader.loadAsync(modelURL(n)),
+    ),
+  );
+  return mountRider(bike.scene, rider.scene);
+}
+export function makeScene(
+  canvas: HTMLCanvasElement,
+  background: HTMLCanvasElement,
+) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: true,
+    powerPreference: "high-performance",
+  });
+  renderer.setClearColor(0, 0);
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(39, 1, 0.05, 150);
+  scene.fog = new T.FogExp2(0xe8c3a0, 0.022);
+  scene.add(new T.HemisphereLight(0xfff2d8, 0x729492, 2.3));
+  const sun = new T.DirectionalLight(0xffddaf, 2.8);
+  sun.position.set(3, 5, -3);
+  scene.add(sun);
+  const fill = new T.DirectionalLight(0xfff2e7, 1.35);
+  fill.position.set(-2, 3, 4);
+  scene.add(fill);
+  const cableCanvas = document.createElement("canvas");
+  cableCanvas.width = 96;
+  cableCanvas.height = 64;
+  const ctx = cableCanvas.getContext("2d")!;
+  ctx.fillStyle = "#a48050";
+  ctx.fillRect(0, 0, 96, 64);
+  for (let i = -80; i < 170; i += 16) {
+    ctx.strokeStyle = "#5b4931";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 48, 64);
+    ctx.stroke();
+    ctx.strokeStyle = "#e8c28a";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(i + 4, 0);
+    ctx.lineTo(i + 52, 64);
+    ctx.stroke();
+  }
+  const tex = new T.CanvasTexture(cableCanvas);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(1, 512);
+  const rope = new T.Mesh(
+    new T.CylinderGeometry(0.0175, 0.0175, 128, 16),
+    new T.MeshStandardMaterial({ map: tex, roughness: 0.92 }),
+  );
+  rope.rotation.x = Math.PI / 2;
+  rope.position.set(0, -0.0175, -46);
+  scene.add(rope);
+  const markers = new T.Group();
+  scene.add(markers);
+  const bandGeo = new T.CylinderGeometry(0.02, 0.02, 0.074, 10),
+    brass = new T.MeshStandardMaterial({
+      color: 0xe9aa56,
+      metalness: 0.3,
+      roughness: 0.46,
+    });
+  for (let i = 0; i < 24; i++) {
+    const m = new T.Mesh(bandGeo, brass);
+    m.rotation.x = Math.PI / 2;
+    m.position.set(0, -0.0175, 10 - i * 5);
+    markers.add(m);
+  }
+  let rig: Awaited<ReturnType<typeof loadRig>> | undefined;
+  let lastScreen = "home";
+  function view(home: boolean) {
+    const tall = camera.aspect < 0.9;
+    camera.fov = home ? (tall ? 36 : 33) : tall ? 44 : 37;
+    if (home) {
+      camera.position.set(
+        tall ? 3.1 : 3.65,
+        tall ? 1.78 : 1.85,
+        tall ? -3.2 : -3.05,
+      );
+      camera.lookAt(tall ? v(0, 0.98, 0) : v(0.6, 0.97, 0.72));
+    } else {
+      camera.position.set(
+        0,
+        tall ? 2.08 : 1.96,
+        tall ? Math.max(4.2, 2.36 / camera.aspect) : 4.05,
+      );
+      camera.lookAt(0, 0.93, -0.65);
+    }
+    camera.updateProjectionMatrix();
+  }
+  function resize() {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    camera.aspect = w / h;
+    view(lastScreen === "home");
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
+    renderer.setSize(w, h, false);
+    paintAlps(background, w, h);
+  }
+  resize();
+  function draw(s: Run, screen: string) {
+    if (!rig) return;
+    if (lastScreen !== screen) {
+      lastScreen = screen;
+      view(screen === "home");
+    }
+    rig.pose(s);
+    const d = s.distance;
+    markers.position.z = d % 5;
+    tex.offset.y = -(d % 0.25) / 0.25;
+    renderer.render(scene, camera);
+  }
+  return {
+    resize,
+    draw,
+    async prepare() {
+      if (!rig) {
+        rig = await loadRig(matchMedia("(pointer: coarse)").matches);
+        scene.add(rig.root);
+      }
+      draw(newRun(), "home");
+    },
+  };
+}

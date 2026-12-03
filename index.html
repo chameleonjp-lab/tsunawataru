@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f5eddd" />
+    <meta
+      name="description"
+      content="一輪車で空の綱渡り。倒れそうな方向の反対側をタップして、渡った距離を競う3Dブラウザゲーム。"
+    />
+    <title>ツナワタル | Tsunawataru</title>
+  </head>
+  <body class="home">
+    <main>
+      <div id="vista" aria-hidden="true">
+        <canvas id="alps"></canvas><canvas id="world"></canvas>
+      </div>
+      <section id="home" aria-labelledby="title">
+        <div class="top">
+          <label class="language"
+            ><svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <path d="M3 12h18" /></svg
+            ><select id="lang" aria-label="Language / 言語"></select
+          ></label>
+          <div class="record">
+            <span data-t="4"></span> <b class="best">0.00 m</b>
+          </div>
+        </div>
+        <div class="homecopy">
+          <div class="wordmark" aria-hidden="true">TSUNAWATARU</div>
+          <h1 id="title" data-t="1">ツナワタル</h1>
+          <p data-t="2"></p>
+          <button class="primary" id="start">
+            <span data-t="3"></span><i>→</i>
+          </button>
+          <div id="load" role="status"></div>
+        </div>
+      </section>
+      <section id="game" hidden>
+        <div id="surface" aria-label="操作面"><span class="middle"></span></div>
+        <div class="hud">
+          <div class="meter">
+            <small data-t="5"></small
+            ><b><span id="meters">0.00</span> <em>m</em></b>
+          </div>
+          <button id="pause" class="round" aria-label="一時停止">
+            <span aria-hidden="true" class="pause-icon"></span>
+          </button>
+        </div>
+        <div class="instrument">
+          <div id="gauge"><span class="ring"></span><span id="dot"></span></div>
+          <span id="motion"></span>
+        </div>
+        <div id="paused" hidden>
+          <div>
+            <h2 data-t="10"></h2>
+            <button class="primary" id="resume">
+              <span data-t="11"></span><i>→</i>
+            </button>
+          </div>
+        </div>
+      </section>
+      <section id="result" hidden>
+        <div class="resultcard">
+          <div class="wordmark">TSUNAWATARU</div>
+          <h2 data-t="5"></h2>
+          <div class="score"><span id="total">0.00</span> <em>m</em></div>
+          <div class="personal">
+            <span data-t="4"></span><b class="best"></b>
+          </div>
+          <button class="primary" id="again">
+            <span data-t="6"></span><i>↻</i></button
+          ><button class="secondary" id="back" data-t="7"></button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
