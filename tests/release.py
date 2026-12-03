@@ -318,6 +318,7 @@ def check_sharing(browser, url):
             assert popup.evaluate("window.opener === null")
             popup.close()
             page.bring_to_front()
+            page.wait_for_function("!document.hidden")
             expect(page.locator("#" + screen)).to_be_visible()
             # An unattended ride is short. Observe its start even if tab activation delays the test process.
             page.evaluate("""() => {
