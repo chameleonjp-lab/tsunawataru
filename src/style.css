@@ -536,22 +536,9 @@ dialog input {
   font-size: 12px;
   margin: 3px 0 7px;
 }
-#send-feedback, #top-ranking {
+#send-feedback {
   font-size: 13px;
   margin-bottom: 6px;
-}
-#top-ranking summary {
-  cursor: pointer;
-  padding: 6px 0;
-}
-#top-list {
-  max-height: 26dvh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding-inline-start: 3em;
-}
-#top-status:empty, #top-list:empty {
-  display: none;
 }
 
 #result[data-tier="1"] .score {
@@ -678,5 +665,4 @@ dialog input {
   .homecopy h1 { font-size: 32px; }
   .homecopy p { margin: 3px auto 5px; }
   .personal { padding: 5px 0; }
-  #top-ranking summary { padding: 3px 0; }
 }

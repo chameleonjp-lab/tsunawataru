@@ -4,7 +4,7 @@ import { languages, resolveLang, type Lang } from "./i18n";
 import { makeScene, readView } from "./scene";
 import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
 import { surfaceTap, installInputFeedback, startMusic, stopMusic } from "./feedback";
-import { createRanking, rankingURL, topDistances, type SendState } from "./ranking";
+import { createRanking, rankingURL, type SendState } from "./ranking";
 import { rankingText } from "./ranking-text";
 import { stormSky } from "./storm";
 const el = <E extends HTMLElement = HTMLElement>(id: string) =>
@@ -83,15 +83,12 @@ installInputFeedback(surface);
 const playerName = el<HTMLInputElement>("player-name");
 playerName.value = read("name") || "";
 playerName.oninput = () => write("name", playerName.value);
-const topRanking = el<HTMLDetailsElement>("top-ranking");
 let rankingPlay: ReturnType<typeof ranking.begin> | undefined;
 let sendState: SendState | undefined;
-let boardRequest = 0;
 const ranking = createRanking((id, status) => {
   if (rankingPlay?.id !== id) return;
   sendState = status;
   paintSendStatus();
-  if (status === "saved" && screen === "result" && topRanking.open) void loadTop();
 });
 function paintSendStatus() {
   const words = rankingText[lang];
@@ -100,29 +97,6 @@ function paintSendStatus() {
   el("send-retry").hidden = sendState !== "failed";
   el("send-retry").textContent = words[5];
 }
-async function loadTop() {
-  const requestId = ++boardRequest;
-  el("top-list").replaceChildren();
-  el("top-status").textContent = text(8);
-  el("top-retry").hidden = true;
-  try {
-    const rows = await topDistances();
-    if (requestId !== boardRequest) return;
-    el("top-status").textContent = rows.length ? "" : rankingText[lang][7];
-    for (const row of rows) {
-      const item = document.createElement("li");
-      item.value = row.rank;
-      item.textContent = row.name + " · " + formatDistance(row.cm, lang) + " m";
-      el("top-list").append(item);
-    }
-  } catch {
-    if (requestId !== boardRequest) return;
-    el("top-status").textContent = rankingText[lang][8];
-    el("top-retry").hidden = false;
-  }
-}
-topRanking.ontoggle = () => { if (topRanking.open) void loadTop(); };
-el("top-retry").onclick = loadTop;
 el("send-retry").onclick = ranking.retry;
 function openRanking() {
   const url = new URL(rankingURL);
@@ -138,8 +112,6 @@ function paintText() {
   playerName.placeholder = rankingText[lang][0];
   playerName.setAttribute("aria-label", rankingText[lang][0]);
   el("name-note").textContent = rankingText[lang][1];
-  topRanking.querySelector("summary")!.textContent = rankingText[lang][6];
-  el("top-retry").textContent = rankingText[lang][5];
   paintSendStatus();
   const ui = labels(lang);
   document.querySelectorAll<HTMLElement>("[data-label]").forEach(e => e.textContent = ui[Number(e.dataset.label)]);
@@ -240,8 +212,6 @@ async function begin() {
     clearTime();
     scene!.draw(state, "game");
     sendState = undefined;
-    topRanking.open = false;
-    ++boardRequest;
     rankingPlay = ranking.begin(playerName.value.trim());
     el("meters").textContent = formatDistance(0, lang);
     if (document.hidden || graphicsLost) interrupt();
