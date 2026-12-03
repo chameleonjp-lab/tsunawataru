@@ -36,6 +36,7 @@ let lang: Lang =
 let best = savedBest(),
   screen: "home" | "game" | "result" = "home",
   paused = false,
+  graphicsLost = false,
   starting = false,
   failed = false;
 let scene: ReturnType<typeof makeScene> | undefined,
@@ -108,18 +109,23 @@ function interrupt() {
   el("paused").hidden = false;
   clearTime();
 }
+function syncButtons() {
+  start.disabled = starting || graphicsLost;
+  el<HTMLButtonElement>("again").disabled = graphicsLost;
+  el<HTMLButtonElement>("resume").disabled = graphicsLost;
+}
 function resume() {
-  if (screen !== "game" || document.hidden) return;
+  if (screen !== "game" || document.hidden || graphicsLost || scene?.isContextLost()) return;
   paused = false;
   el("paused").hidden = true;
   clearTime();
   schedule();
 }
 async function begin() {
-  if (starting || screen === "game") return;
+  if (starting || graphicsLost || screen === "game") return;
   starting = true;
   failed = false;
-  start.disabled = true;
+  syncButtons();
   paintText();
   try {
     await prepare();
@@ -132,20 +138,22 @@ async function begin() {
     clearTime();
     scene!.draw(state, "game");
     el("meters").textContent = "0.00";
-    if (document.hidden) interrupt();
+    if (document.hidden || graphicsLost) interrupt();
     else schedule();
   } catch {
     failed = true;
     changeScreen("home");
   } finally {
     starting = false;
-    start.disabled = false;
+    syncButtons();
     paintText();
   }
 }
-function finish() {
+function saveRun() {
   best = Math.max(best, savedBest(), state.scoreCm);
   write("bestCm", String(best));
+}
+function finish() {
   el("total").textContent = distance(state.scoreCm);
   changeScreen("result");
   scene?.draw(state, "result");
@@ -154,9 +162,14 @@ function finish() {
 function frame(now: number) {
   request = 0;
   if (screen !== "game" || paused || document.hidden) return;
+  if (graphicsLost || scene?.isContextLost()) {
+    interrupt();
+    return;
+  }
   clock.advance((now - last) / 1000, (taps) => {
     prev = { ...state };
     step(state, taps);
+    if (prev.mode !== "fall" && state.mode === "fall") saveRun();
   });
   last = now;
   const shown = { ...state },
@@ -249,10 +262,19 @@ window.addEventListener("storage", (ev) => {
 });
 el("world").addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
+  graphicsLost = true;
+  syncButtons();
   interrupt();
 });
 el("world").addEventListener("webglcontextrestored", () => {
-  if (ready) scene?.draw(screen === "home" ? newRun() : state, screen);
+  // Three.js also receives this event. Redraw after it has rebuilt its renderer.
+  requestAnimationFrame(() => {
+    if (!scene || scene.isContextLost()) return;
+    if (ready) scene.draw(screen === "home" ? newRun() : state, screen);
+    if (scene.isContextLost()) return;
+    graphicsLost = false;
+    syncButtons();
+  });
 });
 paintText();
 prepare().catch(() => {

@@ -8,12 +8,29 @@ const modelURL = (name: string) =>
   new URL("models/" + name + ".glb", document.baseURI).href;
 const loader = new GLTFLoader();
 export async function loadRig(low: boolean) {
-  const [bike, rider] = await Promise.all(
-    ["unicycle", low ? "rider-low" : "rider"].map((n) =>
-      loader.loadAsync(modelURL(n)),
-    ),
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = window.setTimeout(() => controller.abort(), 15_000);
+  async function load(name: string) {
+    const url = modelURL(name);
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error("Model load failed: " + response.status);
+    return loader.parseAsync(await response.arrayBuffer(), new URL(".", url).href);
+  }
+  // A late decode belongs to this attempt only. Never install its rig after retry.
+  const expired = new Promise<never>((_, reject) =>
+    signal.addEventListener("abort", () => reject(new Error("Model load timed out")), { once: true }),
   );
-  return mountRider(bike.scene, rider.scene);
+  try {
+    const [bike, rider] = await Promise.race([
+      Promise.all([load("unicycle"), load(low ? "rider-low" : "rider")]),
+      expired,
+    ]);
+    return mountRider(bike.scene, rider.scene);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 export function makeScene(
   canvas: HTMLCanvasElement,
@@ -130,6 +147,7 @@ export function makeScene(
   return {
     resize,
     draw,
+    isContextLost: () => renderer.getContext().isContextLost(),
     async prepare() {
       if (!rig) {
         rig = await loadRig(matchMedia("(pointer: coarse)").matches);
