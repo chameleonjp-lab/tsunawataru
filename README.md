@@ -6,4 +6,4 @@
 
 Node.js 24 で `npm ci` の後、`npm run dev` で起動します。`npm test` は物理の再現試験、`npm run build` は型検査と配布ファイルの生成です。一輪車は `node scripts/build-unicycle.mjs` で再生成できます。
 
-PRではテストとビルドを実行します。既定ブランチにマージすると、同じ検査を通った配布ファイルを GitHub Pages に公開します。現在の既定ブランチは `docs/bootstrap` です。
+PRではテストとビルドを実行します。変更を `main` にマージすると、検査した配布ファイルを GitHub Pages に公開します。公開された版の番号を照合し、ゲームの開始・結果表示・再戦も自動で確認します。
