@@ -88,6 +88,7 @@ export function makeScene(
     new T.CylinderGeometry(0.0175, 0.0175, 128, 16),
     new T.MeshStandardMaterial({ map: tex, roughness: 0.92 }),
   );
+  rope.material.allowOverride = false;
   rope.rotation.x = Math.PI / 2;
   rope.position.set(0, -0.0175, -46);
   scene.add(rope);
@@ -99,6 +100,7 @@ export function makeScene(
       metalness: 0.3,
       roughness: 0.46,
     });
+  brass.allowOverride = false;
   for (let i = 0; i < 24; i++) {
     const m = new T.Mesh(bandGeo, brass);
     m.rotation.x = Math.PI / 2;
