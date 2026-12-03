@@ -27,6 +27,7 @@ with sync_playwright() as p:
         route.fulfill(response=response, body=source)
 
     page.route("**/src/physics.ts*", start_at_finish)
+    page.add_init_script("localStorage.setItem('tsunawataru.v1.bestCm','200001')")
     page.goto(args.url, wait_until="networkidle")
     for cm, tier, storm in [(49999,0,False),(50000,1,False),(100000,2,False),(150000,3,False),
                             (199999,3,False),(200000,4,False),(200001,4,True),(0,0,False)]:
@@ -39,8 +40,23 @@ with sync_playwright() as p:
         title = page.locator("#earned").inner_text()
         href = page.locator("#result-share").get_attribute("href")
         assert parse_qs(urlparse(href).query)["text"][0].splitlines() == [
-            title, f"{cm/100:.2f}m進んだ！", "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
+            title, f"{cm/100:,.2f}m進んだ！", "#ツナワタル", "https://chameleonjp-lab.github.io/tsunawataru/"]
         score, card = (page.locator(sel).bounding_box() for sel in ("#total",".resultcard"))
         assert card["x"] <= score["x"] and score["x"]+score["width"] <= card["x"]+card["width"]
     print("8 real result screens, strict storm boundary, share text and reset on retry")
+    for lang in page.locator("#lang option").evaluate_all("options => options.map(o => o.value)"):
+        page.locator("#back").tap()
+        page.locator("#lang").select_option(lang)
+        expected = page.evaluate("""lang => new Intl.NumberFormat(lang, {
+            minimumFractionDigits: 2, maximumFractionDigits: 2
+        }).format(2000.01)""", lang)
+        page.evaluate("window.testScore = 200001")
+        page.locator("#start").tap()
+        expect(page.locator("#result")).to_be_visible()
+        expect(page.locator("#total")).to_have_text(expected)
+        expect(page.locator(".best")).to_have_text(expected + " m")
+        assert page.locator("#meters").text_content() == expected
+        href = page.locator("#result-share").get_attribute("href")
+        assert expected in parse_qs(urlparse(href).query)["text"][0].splitlines()[1]
+    print("HUD, result, saved best and share agree in every supported language")
     browser.close()

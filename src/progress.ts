@@ -1,6 +1,15 @@
 import type { Lang } from "./i18n";
 
 export const gameURL = "https://chameleonjp-lab.github.io/tsunawataru/";
+const distanceFormats = new Map<Lang, Intl.NumberFormat>();
+export function formatDistance(cm: number, lang: Lang) {
+  let format = distanceFormats.get(lang);
+  if (!format) {
+    format = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    distanceFormats.set(lang, format);
+  }
+  return format.format(cm / 100);
+}
 export function panoramaAt(metres: number) {
   const position = (metres % 100) / 5;
   const current = Math.floor(position);
@@ -183,7 +192,7 @@ export function shareURL(lang: Lang, gameName: string, cm?: number) {
           earnedTitle(cm, lang),
           words[lang][6].replace(
             "{d}",
-            (cm / 100).toFixed(2) + (lang === "ja" ? "m" : " m"),
+            formatDistance(cm, lang) + (lang === "ja" ? "m" : " m"),
           ),
         ];
   const intent = new URL("https://twitter.com/intent/tweet");

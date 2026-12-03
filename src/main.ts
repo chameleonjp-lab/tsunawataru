@@ -2,7 +2,7 @@ import "./style.css";
 import { Clock, STEP, direction, step, newRun } from "./physics";
 import { languages, resolveLang, type Lang } from "./i18n";
 import { makeScene } from "./scene";
-import { earnedTitle, labels, resultAt, shareURL } from "./progress";
+import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
 import { installInputFeedback, startMusic, stopMusic } from "./feedback";
 import { installRanking } from "./ranking";
 import { stormSky } from "./storm";
@@ -72,9 +72,6 @@ el("settings-open").onclick = () => settings.showModal();
 installInputFeedback(surface);
 installRanking(el("ranking"), el("ranking-detail"), el("ranking-status"), el("ranking-link"), () => lang);
 
-function distance(cm: number) {
-  return (cm / 100).toFixed(2);
-}
 function paintText() {
   document.documentElement.lang = lang;
   select.value = lang;
@@ -82,6 +79,7 @@ function paintText() {
   document.querySelectorAll<HTMLElement>("[data-label]").forEach(e => e.textContent = ui[Number(e.dataset.label)]);
   el<HTMLAnchorElement>("home-share").href = shareURL(lang, text(1));
   if (screen === "result") {
+    el("total").textContent = formatDistance(state.scoreCm, lang);
     el("earned").textContent = earnedTitle(state.scoreCm, lang);
     el<HTMLAnchorElement>("result-share").href = shareURL(lang, text(1), state.scoreCm);
   }
@@ -90,11 +88,13 @@ function paintText() {
     .forEach((e) => (e.textContent = text(Number(e.dataset.t))));
   document
     .querySelectorAll<HTMLElement>(".best")
-    .forEach((e) => (e.textContent = distance(best) + " m"));
+    .forEach((e) => (e.textContent = formatDistance(best, lang) + " m"));
   el("pause").setAttribute("aria-label", text(10));
   surface.setAttribute("aria-label", text(2));
   el("gauge").setAttribute("aria-label", text(15));
-  el("load").textContent = failed ? text(9) : starting ? text(8) : "";
+  el("load").hidden = !starting && !failed;
+  el("loading-text").hidden = !starting;
+  el("retry-load").hidden = !failed;
   el("motion").textContent = text(
     state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14,
   );
@@ -141,6 +141,9 @@ function interrupt() {
 }
 function syncButtons() {
   start.disabled = starting || graphicsLost;
+  el<HTMLButtonElement>("settings-open").disabled = starting;
+  el<HTMLButtonElement>("ranking").disabled = starting;
+  el<HTMLButtonElement>("retry-load").disabled = starting || graphicsLost;
   el<HTMLButtonElement>("again").disabled = graphicsLost;
   el<HTMLButtonElement>("resume").disabled = graphicsLost;
 }
@@ -169,7 +172,7 @@ async function begin() {
     changeScreen("game");
     clearTime();
     scene!.draw(state, "game");
-    el("meters").textContent = "0.00";
+    el("meters").textContent = formatDistance(0, lang);
     if (document.hidden || graphicsLost) interrupt();
     else schedule();
   } catch {
@@ -189,7 +192,6 @@ function saveRun() {
 function finish() {
   stopMusic();
   result.dataset.tier = String(resultAt(state.scoreCm).tier);
-  el("total").textContent = new Intl.NumberFormat(lang, {minimumFractionDigits:2, maximumFractionDigits:2}).format(state.scoreCm / 100);
   changeScreen("result");
   scene?.draw(state, "result");
   el("again").focus({ preventScroll: true });
@@ -221,7 +223,7 @@ function frame(now: number) {
     for (const k of keys) shown[k] = prev[k] + (state[k] - prev[k]) * alpha;
   }
   scene!.draw(shown, "game", clock.tick * STEP + clock.accumulator);
-  el("meters").textContent = distance(state.scoreCm);
+  el("meters").textContent = formatDistance(state.scoreCm, lang);
   el("dot").style.transform =
     "translate(" +
     Math.tanh(shown.roll * 4) * 18 +
@@ -267,6 +269,7 @@ surface.addEventListener("pointerdown", (e) => {
     });
 });
 start.onclick = begin;
+el("retry-load").onclick = begin;
 el("again").onclick = begin;
 el("back").onclick = () => {
   changeScreen("home");

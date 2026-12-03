@@ -42,6 +42,20 @@ export function newRun() {
   };
 }
 export type Run = ReturnType<typeof newRun>;
+// Viewed along the rope, the tyre's centreline projects to a tilted segment.
+// Its lower end and the rope axis are one tube radius + one rope radius apart at contact.
+export function tyreContact(roll: number, pitch: number, lateral: number) {
+  const tube = tuning.tyreWidth / 2;
+  const span = tube + tuning.ropeRadius;
+  const offset = tuning.radius * Math.cos(pitch) - (tuning.radius - tube);
+  const dx = lateral + offset * Math.sin(roll);
+  const heightSquared = span * span - dx * dx;
+  const dy = Math.sqrt(Math.max(0, heightSquared));
+  return {
+    lift: dy - tuning.ropeRadius - offset * Math.cos(roll),
+    supported: heightSquared > 0 && dx * Math.sin(roll) + dy * Math.cos(roll) >= 0,
+  };
+}
 export function direction(
   x: number,
   y: number,
@@ -87,10 +101,9 @@ export function step(s: Run, taps: readonly Direction[] = []) {
   s.lateralRate =
     Math.sign(trial) * Math.max(0, Math.abs(trial) - Math.max(0, grip) * STEP);
   s.lateral += s.lateralRate * STEP;
-  const tread = s.lateral + tuning.tyreWidth * 0.5 * Math.sin(s.roll);
   if (
     angle >= tuning.fallAngle ||
-    Math.abs(tread) > tuning.ropeRadius + tuning.tyreWidth / 2
+    !tyreContact(s.roll, s.pitch, s.lateral).supported
   ) {
     s.mode = "fall";
     return;

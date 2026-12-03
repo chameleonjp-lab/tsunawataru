@@ -80,11 +80,21 @@ def play(browser, url, mobile):
             press("#pause")
         expect(page.locator("#paused")).to_be_visible()
         stopped = page.locator("#meters").inner_text()
+        music = page.locator("#ride-music")
+        assert music.evaluate("a => a.paused")
+        paused_position = music.evaluate("a => a.currentTime")
         page.wait_for_timeout(350)
         expect(page.locator("#meters")).to_have_text(stopped)
+        assert abs(music.evaluate("a => a.currentTime") - paused_position) < 0.05
         press("#resume")
         expect(page.locator("#paused")).to_be_hidden()
+        page.wait_for_function("""position => {
+            const a = document.querySelector('#ride-music');
+            return a.error || (!a.paused && a.currentTime > position + 0.10);
+        }""", arg=paused_position)
+        assert not music.evaluate("a => a.error?.code"), "The ride music could not be played"
         expect(page.locator("#result")).to_be_visible(timeout=40_000)
+        assert music.evaluate("a => a.paused && !a.error")
         distance = page.locator("#total").inner_text()
         assert float(distance) > 0, distance
         expect(page.locator("#result .best")).to_have_text(distance + " m")
@@ -139,14 +149,46 @@ def retry_broken_model(browser, url):
         model = urljoin(url, "models/rider-low.glb")
         page.route(model, lambda route: route.fulfill(status=200, content_type="text/html", body="<p>Error</p>"))
         page.goto(url)
-        expect(page.locator("#load")).to_contain_text("再試行")
+        retry = page.get_by_role("button", name="読み込めませんでした。タップして再試行")
+        expect(retry).to_be_visible()
         expect(page.locator("#start")).to_be_enabled()
         page.unroute(model)
-        page.locator("#start").tap()
+        retry.tap()
         expect(page.locator("#game")).to_be_visible()
         expect(page.locator("#result")).to_be_visible(timeout=40_000)
         assert not errors, errors
         print("A broken model served with HTTP 200 showed a retry and the subsequent run finished")
+
+
+def check_start_controls(browser, url):
+    for width, height in [(402, 700), (700, 402)]:
+        for side in ("left", "right"):
+            with browser.new_context(viewport={"width": width, "height": height},
+                                     is_mobile=True, has_touch=True, locale="ja-JP") as context:
+                page = context.new_page()
+                pending = []
+                page.route("**/models/rider-low.glb", lambda route: pending.append(route))
+                page.goto(url, wait_until="domcontentloaded")
+                button = page.locator("#start")
+                expect(button).to_have_text("スタート→")
+                rect = button.bounding_box()
+                x = rect["x"] + (1 if side == "left" else rect["width"] - 1)
+                page.touchscreen.tap(round(x), round(rect["y"] + rect["height"] / 2))
+                expect(button).to_be_disabled()
+                for selector in ("#settings-open", "#ranking"):
+                    control = page.locator(selector)
+                    expect(control).to_be_disabled()
+                    centre = control.bounding_box()
+                    page.touchscreen.tap(round(centre["x"] + centre["width"] / 2),
+                                         round(centre["y"] + centre["height"] / 2))
+                assert page.locator("dialog[open]").count() == 0
+                expect(page.locator("#game")).to_be_hidden()
+                assert page.evaluate("localStorage.getItem('tsunawataru.v1.bestCm')") is None
+                assert len(pending) == 1
+                pending[0].continue_()
+                expect(page.locator("#game")).to_be_visible()
+                assert page.locator("dialog[open]").count() == 0
+    print("Left/right button edges work in both orientations; pending starts exclude home dialogs")
 
 
 def main():
@@ -172,6 +214,7 @@ def main():
                         play(browser, url, mobile)
                     retry_broken_model(browser, url)
                     check_ranking_visibility(browser, url)
+                    check_start_controls(browser, url)
         finally:
             browser.close()
 
