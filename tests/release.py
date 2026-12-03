@@ -106,6 +106,29 @@ def play(browser, url, mobile):
         print(f"{expected_rider}: paused, resumed, scored {distance} m, replayed, and retained the record")
 
 
+def check_ranking_visibility(browser, url):
+    with browser.new_context(locale="ja-JP") as context:
+        page = context.new_page()
+        statuses = [(200, []), (503, {}), (200, [{"game_slug": "tsunawataru"}])]
+        def catalog(route):
+            assert route.request.method == "GET" and "is_active=eq.true" in route.request.url
+            status, body = statuses.pop(0)
+            route.fulfill(status=status, json=body)
+        page.route("**/rest/v1/games?*", catalog)
+        page.goto(url)
+        page.locator("#ranking").click()
+        expect(page.locator("#ranking-status")).to_contain_text("まだ公開されていません")
+        expect(page.locator("#ranking-link")).to_be_hidden()
+        page.locator("#ranking-detail form button").click()
+        page.locator("#ranking").click()
+        expect(page.locator("#ranking-link")).to_be_hidden()
+        page.locator("#ranking-status button").click()
+        expect(page.locator("#ranking-link")).to_be_visible()
+        assert page.locator("#ranking-link").get_attribute("href").endswith("/ranking.html?game=tsunawataru")
+        assert not statuses
+        print("Private, unavailable and published ranking states show the correct action")
+
+
 def retry_broken_model(browser, url):
     # A server may return 200 with an error page instead of GLB bytes.
     with browser.new_context(is_mobile=True, has_touch=True, locale="ja-JP",
@@ -148,6 +171,7 @@ def main():
                     for mobile in (True, False):
                         play(browser, url, mobile)
                     retry_broken_model(browser, url)
+                    check_ranking_visibility(browser, url)
         finally:
             browser.close()
 

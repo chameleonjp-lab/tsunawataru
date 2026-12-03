@@ -49,14 +49,13 @@
               target="_blank"
               rel="noopener noreferrer"
             ></a>
-            <a
-              class="action"
+            <button
+              type="button"
               id="ranking"
-              href="https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru"
-              target="_blank"
-              rel="noopener noreferrer"
+              class="action"
+              aria-haspopup="dialog"
               data-label="6"
-            ></a>
+            ></button>
           </div>
           <a
             class="lab-link"
@@ -68,6 +67,22 @@
           <div id="load" role="status"></div>
         </div>
       </section>
+      <dialog id="ranking-detail" aria-labelledby="ranking-title">
+        <h2 id="ranking-title" data-label="6"></h2>
+        <p id="ranking-status" role="status"></p>
+        <a
+          id="ranking-link"
+          class="action"
+          href="https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-label="6"
+          hidden
+        ></a>
+        <form method="dialog">
+          <button class="primary" data-label="4"></button>
+        </form>
+      </dialog>
       <dialog id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title" data-label="0"></h2>
         <fieldset>

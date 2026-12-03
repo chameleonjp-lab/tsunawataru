@@ -4,6 +4,7 @@ import { languages, resolveLang, type Lang } from "./i18n";
 import { makeScene } from "./scene";
 import { earnedTitle, labels, resultAt, shareURL } from "./progress";
 import { installInputFeedback, startMusic, stopMusic } from "./feedback";
+import { installRanking } from "./ranking";
 import { stormSky } from "./storm";
 const el = <E extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as E;
@@ -69,6 +70,7 @@ for (const input of cameraInputs) {
 }
 el("settings-open").onclick = () => settings.showModal();
 installInputFeedback(surface);
+installRanking(el("ranking"), el("ranking-detail"), el("ranking-status"), el("ranking-link"), () => lang);
 
 function distance(cm: number) {
   return (cm / 100).toFixed(2);

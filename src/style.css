@@ -612,3 +612,5 @@ dialog input {
     animation: none;
   }
 }
+
+#ranking-detail .action { margin-bottom: 12px; }
