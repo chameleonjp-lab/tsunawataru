@@ -7,6 +7,8 @@ import { surfaceTap, installInputFeedback, startMusic, stopMusic } from "./feedb
 import { createRanking, rankingURL, topDistances, type SendState } from "./ranking";
 import { rankingText } from "./ranking-text";
 import { stormSky } from "./storm";
+import { installSettings, settingLabels } from "./settings";
+import { birdShadows } from "./birds";
 const el = <E extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as E;
 const home = el("home"),
@@ -68,6 +70,8 @@ for (const [id, strings] of Object.entries(languages)) {
 }
 const settings = el<HTMLDialogElement>("settings");
 const setStorm = stormSky(el("storm-sky"));
+installSettings(read, write);
+const birds = birdShadows(el<HTMLCanvasElement>("bird-shadows"), el("instrument"));
 const cameraInputs = Array.from(settings.querySelectorAll<HTMLInputElement>('input[name="view"]'));
 let cameraView: ReturnType<typeof readView> = readView(read("view"));
 for (const input of cameraInputs) {
@@ -141,6 +145,9 @@ function paintText() {
   topRanking.querySelector("summary")!.textContent = rankingText[lang][6];
   el("top-retry").textContent = rankingText[lang][5];
   paintSendStatus();
+  settings.querySelectorAll<HTMLElement>("[data-setting]").forEach(label => {
+    label.textContent = settingLabels[lang][Number(label.dataset.setting)];
+  });
   const ui = labels(lang);
   document.querySelectorAll<HTMLElement>("[data-label]").forEach(e => e.textContent = ui[Number(e.dataset.label)]);
   if (screen === "result") {
@@ -170,6 +177,7 @@ select.addEventListener("change", () => {
 });
 function changeScreen(next: typeof screen) {
   screen = next;
+  birds.clear();
   setStorm(next === "result" && resultAt(state.scoreCm).storm);
   document.body.className = next;
   home.hidden = next !== "home";
@@ -292,6 +300,9 @@ function frame(now: number) {
   clock.advance((now - last) / 1000, (taps) => {
     prev = { ...state };
     step(state, taps);
+    if (Math.floor(state.scoreCm / 15_000) > Math.floor(prev.scoreCm / 15_000)) {
+      birds.gather(clock.tick, Math.floor(state.scoreCm / 15_000));
+    }
     if (blinkTicks(prev.scoreCm) !== blinkTicks(state.scoreCm)) blinkStart = clock.tick;
     if (prev.mode !== "fall" && state.mode === "fall") saveRun();
   });
@@ -315,6 +326,7 @@ function frame(now: number) {
   el("motion").textContent = text(
     state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14,
   );
+  birds.draw(clock.tick);
   if (state.fallTime >= 0.78) {
     finish();
     return;
@@ -375,6 +387,7 @@ window.addEventListener("resize", () => {
   const horizontal = innerWidth > innerHeight;
   if (horizontal !== landscape) interrupt();
   landscape = horizontal;
+  if (screen === "game") birds.draw(clock.tick);
   scene?.resize();
   if (ready) scene!.draw(screen === "home" ? newRun() : state, screen, clock.tick * STEP + clock.accumulator);
 });

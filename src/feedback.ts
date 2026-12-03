@@ -1,5 +1,16 @@
 const music = document.querySelector<HTMLAudioElement>("#ride-music")!;
+let effectsEnabled = true;
+let effectsOutput: GainNode | undefined;
+export function enableEffects(enabled: boolean) {
+  effectsEnabled = enabled;
+  if (effectsOutput) effectsOutput.gain.value = enabled ? 1 : 0;
+}
+export function enableMusic(enabled: boolean) {
+  music.muted = !enabled;
+  if (!enabled) stopMusic();
+}
 export function startMusic(restart = false) {
+  if (music.muted) return;
   if (restart) music.currentTime = 0;
   void music.play().catch(() => {});
 }
@@ -9,9 +20,14 @@ export function stopMusic() {
 
 let context: AudioContext | undefined;
 function playTap(from: number, to: number) {
+  if (!effectsEnabled) return;
   try {
     context ??= new AudioContext();
     if (context.state !== "running") void context.resume().catch(() => {});
+    if (!effectsOutput) {
+      effectsOutput = context.createGain();
+      effectsOutput.connect(context.destination);
+    }
     const t = context.currentTime;
     const tone = context.createOscillator(),
       gain = context.createGain();
@@ -21,7 +37,7 @@ function playTap(from: number, to: number) {
     gain.gain.setValueAtTime(0.001, t);
     gain.gain.exponentialRampToValueAtTime(0.1, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
-    tone.connect(gain).connect(context.destination);
+    tone.connect(gain).connect(effectsOutput);
     tone.onended = () => {
       gain.disconnect();
       tone.disconnect();
@@ -63,7 +79,7 @@ export function installInputFeedback(surface: HTMLElement) {
         !e.target.closest("button, a, select, input, #settings label")
       )
         return;
-      playTap(740, 470);
+      if (!e.target.closest("#effects-control")) playTap(740, 470);
       markTap(e);
     },
     true,
@@ -72,7 +88,7 @@ export function installInputFeedback(surface: HTMLElement) {
   document.addEventListener(
     "pointerup",
     () => {
-      if (context && context.state !== "running")
+      if (effectsEnabled && context && context.state !== "running")
         void context.resume().catch(() => {});
     },
     true,

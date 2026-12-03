@@ -74,7 +74,8 @@
       </section>
       <dialog id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title" data-label="0"></h2>
-        <fieldset>
+        <div class="settings-groups">
+        <fieldset class="camera-options">
           <legend data-label="1"></legend>
           <label
             ><input type="radio" name="view" value="rear" checked /><span
@@ -88,6 +89,21 @@
           ></label>
           <label><input type="radio" name="view" value="top" /><span data-label="8"></span></label>
         </fieldset>
+        <fieldset class="sound-options">
+          <legend data-setting="0"></legend>
+          <label id="effects-control"><input id="sound-effects" type="checkbox" checked /><span data-setting="1"></span></label>
+          <label><input id="background-music" type="checkbox" checked /><span data-setting="2"></span></label>
+        </fieldset>
+        <fieldset class="position-options">
+          <legend data-setting="3"></legend>
+          <div id="meter-preview" aria-hidden="true">
+            <div id="preview-track"><span id="preview-marker"></span></div>
+          </div>
+          <label><span data-setting="4"></span><input type="range" id="meter-x" min="0" max="100" /></label>
+          <label><span data-setting="5"></span><input type="range" id="meter-y" min="0" max="100" /></label>
+          <button type="button" class="action" id="meter-reset" data-setting="6"></button>
+        </fieldset>
+        </div>
         <form method="dialog">
           <button class="primary" data-label="4"></button>
         </form>
@@ -103,10 +119,13 @@
             <span aria-hidden="true" class="pause-icon"></span>
           </button>
         </div>
-        <div class="instrument">
-          <div id="gauge"><span class="ring"></span><span id="dot"></span></div>
-          <span id="motion"></span>
+        <div id="meter-area">
+          <div class="instrument" id="instrument">
+            <div id="gauge"><span class="ring"></span><span id="dot"></span></div>
+            <span id="motion"></span>
+          </div>
         </div>
+        <canvas id="bird-shadows" aria-hidden="true" hidden></canvas>
         <div id="paused" hidden>
           <div>
             <h2 data-t="10"></h2>

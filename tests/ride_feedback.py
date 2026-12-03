@@ -1,6 +1,7 @@
 """Exercise the real HUD, camera, audio and input with a controlled ride distance."""
 import argparse
 from playwright.sync_api import expect, sync_playwright
+from settings_checks import check_settings, check_meter_drag
 
 args = argparse.ArgumentParser()
 args.add_argument("--url", required=True)
@@ -137,4 +138,6 @@ with sync_playwright() as p:
                         (1180, 820, True), (1440, 900, False)]:
         exercise(browser, w, h, touch, timing=(h == 700))
         print(f"{w}x{h} {'touch' if touch else 'mouse'} passed", flush=True)
+    check_settings(browser, options.url, hold_distance)
+    check_meter_drag(browser, options.url)
     browser.close()
