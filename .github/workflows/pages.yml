@@ -18,6 +18,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      - name: Play the packaged site on mobile and desktop
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tsunawataru-check"
+          "$RUNNER_TEMP/tsunawataru-check/bin/pip" install --disable-pip-version-check playwright==1.56.0
+          "$RUNNER_TEMP/tsunawataru-check/bin/python" tests/release.py --executable "$(command -v google-chrome)"
       - name: Stamp the verified build
         run: git rev-parse HEAD > dist/revision.txt
       - uses: actions/upload-pages-artifact@v4
