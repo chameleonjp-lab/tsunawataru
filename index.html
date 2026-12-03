@@ -46,12 +46,14 @@
             <span data-t="3"></span><i>→</i>
           </button>
           <div class="home-actions">
-            <button
-              type="button"
+            <a
               id="home-share"
               class="action"
               data-label="5"
-            >Xにシェア</button>
+              href="https://x.com/intent/tweet?text=ツナワタル%0A%23ツナワタル%0Ahttps%3A%2F%2Fchameleonjp-lab.github.io%2Ftsunawataru%2F"
+              target="_blank"
+              rel="noopener noreferrer"
+            >Xにシェア</a>
             <button
               type="button"
               id="ranking"
@@ -170,9 +172,12 @@
       <section id="result" hidden>
         <canvas id="storm-sky" aria-hidden="true" hidden></canvas>
         <div class="resultcard">
-          <div class="earned" id="earned"></div>
-          <h2 data-t="5"></h2>
-          <div class="score distance-value"><span id="total">0.00</span> <em>m</em></div>
+          <div class="result-summary">
+            <div class="earned" id="earned"></div>
+            <h2 data-t="5"></h2>
+            <div class="score distance-value"><span id="total">0.00</span> <em>m</em></div>
+            <img id="result-view" width="288" height="288" alt="" />
+          </div>
           <div class="personal">
             <span data-t="4"></span>
             <b class="best distance-value"><span id="best-distance">0.00</span> <em>m</em></b>
@@ -184,7 +189,7 @@
             <span data-t="6"></span><i>↻</i>
           </button>
           <div class="result-actions">
-            <button type="button" id="result-share" class="action" data-label="5">Xにシェア</button>
+            <a id="result-share" class="action" target="_blank" rel="noopener noreferrer" data-label="5">Xにシェア</a>
             <button type="button" id="result-ranking" class="action" data-label="6"></button>
           </div>
           <button class="secondary" id="back" data-t="7"></button>

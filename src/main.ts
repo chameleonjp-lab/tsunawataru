@@ -13,6 +13,9 @@ import { birdShadows } from "./birds";
 import { leanLesson } from "./lean-lesson";
 import { rideRewards } from "./ride-rewards";
 import { panicLines, rideWords } from "./ride-text";
+import rearImage from "./assets/result-rear.webp";
+import highImage from "./assets/result-high.webp";
+import topImage from "./assets/result-top.webp";
 const el = <E extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as E;
 const home = el("home"),
@@ -84,6 +87,12 @@ const birds = birdShadows(el<HTMLCanvasElement>("bird-shadows"), el("instrument"
 const speak = riderSpeech(el("speech"), el("instrument"));
 const cameraInputs = Array.from(settings.querySelectorAll<HTMLInputElement>('input[name="view"]'));
 let cameraView: ReturnType<typeof readView> = readView(read("view"));
+let runView: ReturnType<typeof readView> = cameraView;
+const resultViews = {
+  rear: { image: rearImage, label: 2 },
+  high: { image: highImage, label: 3 },
+  top: { image: topImage, label: 8 },
+};
 for (const input of cameraInputs) {
   input.checked = input.value === cameraView;
   input.onchange = () => {
@@ -147,7 +156,13 @@ function paintText() {
   });
   const ui = labels(lang);
   document.querySelectorAll<HTMLElement>("[data-label]").forEach(e => e.textContent = ui[Number(e.dataset.label)]);
+  el<HTMLAnchorElement>("home-share").href = shareURL(lang, text(1));
   if (screen === "result") {
+    const view = resultViews[runView];
+    const image = el<HTMLImageElement>("result-view");
+    image.src = view.image;
+    image.alt = ui[view.label];
+    el<HTMLAnchorElement>("result-share").href = shareURL(lang, text(1), state.scoreCm);
     el("total").textContent = formatDistance(state.scoreCm, lang);
     el("best-distance").textContent = formatDistance(best, lang);
     el("earned").textContent = earnedTitle(state.scoreCm, lang);
@@ -241,6 +256,7 @@ async function begin() {
   try {
     await prepare();
     state = Object.assign(newRun(), startingLean());
+    runView = cameraView;
     best = Math.max(best, savedBest());
     rewards.reset(best);
     cries = panicLines(lang);
@@ -413,11 +429,6 @@ surface.addEventListener("pointerdown", (e) => {
     });
 });
 start.onclick = begin;
-function openShare(cm?: number) {
-  window.open(shareURL(lang, text(1), cm), "_blank", "noopener,noreferrer");
-}
-el("home-share").onclick = () => openShare();
-el("result-share").onclick = () => openShare(state.scoreCm);
 el("retry-load").onclick = begin;
 el("again").onclick = begin;
 el("back").onclick = () => {

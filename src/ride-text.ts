@@ -3,7 +3,7 @@ import type { Lang } from "./i18n";
 // Instruction, blackout, approaching best, new best, interjections and short panic lines.
 type RideWords = readonly [string, string, string, string, string, string];
 export const rideWords: Record<Lang, RideWords> = {
-  ja: ["点は体が傾いた方向。反対側の明るい所を押して！", "不安で周りが見えない！", "もうすぐ自己ベスト！", "自己ベスト更新！", "", ""],
+  ja: ["点は傾く方向。反対側の明るい所を押して！", "不安で周りが見えない！", "もうすぐ自己ベスト！", "自己ベスト更新！", "", ""],
   en: ["The dot shows your lean. Press the bright area on the opposite side!", "I'm so scared I can't see around me!", "Almost at your best!", "New personal best!", "Whoa!|Yikes!|Oh no!|Eek!|Wait!", "I'm slipping!|My knees are shaking!|Hold steady!|Don't look down!|Which way?!|I can't pedal!|Too far!|Stay on the rope!|Breathe!|I can still save this!"],
   es: ["El punto indica tu inclinación. ¡Pulsa la zona clara del lado opuesto!", "¡Con el miedo no veo nada a mi alrededor!", "¡Ya casi llegas a tu récord!", "¡Nuevo récord personal!", "¡Ay!|¡Huy!|¡Oh, no!|¡Socorro!|¡Espera!", "¡Me resbalo!|¡Me tiemblan las rodillas!|¡Firme!|¡No mires abajo!|¿Hacia dónde?|¡No puedo pedalear!|¡Me pasé!|¡Aguanta en la cuerda!|¡Respira!|¡Aún puedo salvarme!"],
   "pt-BR": ["O ponto mostra sua inclinação. Aperte a área clara do lado oposto!", "Estou com tanto medo que não vejo nada ao redor!", "Falta pouco para o seu recorde!", "Novo recorde pessoal!", "Ai!|Eita!|Ah, não!|Socorro!|Espera!", "Estou escorregando!|Meus joelhos tremem!|Fica firme!|Não olha pra baixo!|Pra que lado?!|Não consigo pedalar!|Passei do ponto!|Segura na corda!|Respira!|Ainda dá pra voltar!"],
