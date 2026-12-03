@@ -1,4 +1,5 @@
-"""Browser checks for persisted sound, meter placement, and flocks every 50 m from 100 m."""
+"""Browser checks for persisted sound, meter placement, and flocks every 25 m."""
+from lesson import returning_player
 from playwright.sync_api import expect
 
 
@@ -19,6 +20,7 @@ def check_settings(browser, url, hold_distance):
                              has_touch=True, locale="ja-JP") as context:
         context.route("**/src/physics.ts*", hold_distance)
         page = context.new_page()
+        returning_player(page)
         page.add_init_script("""window.inputs = []; window.heldCm = 0;
           window.effectCount = 0; window.musicStarts = 0;
           const create = AudioContext.prototype.createOscillator;
@@ -80,11 +82,11 @@ def check_settings(browser, url, hold_distance):
         assert page.evaluate("inputs.length === 1")
 
         canvas, meter = page.locator("#bird-shadows"), page.locator("#instrument")
-        for cm in (4999, 5000, 9999):
+        for cm in (499, 1500, 2499):
             page.evaluate("cm => window.heldCm=cm", cm)
             page.evaluate("ticks(1)")
             expect(canvas).to_be_hidden()
-        for cm in (10000, 15000, 20000, 25000):
+        for cm in (2500, 5000, 7500, 10000):
             page.evaluate("cm => window.heldCm=cm", cm)
             page.evaluate("ticks(1)")
             expect(canvas).to_be_visible()
@@ -117,10 +119,10 @@ def check_settings(browser, url, hold_distance):
             page.evaluate("ticks(40)")
             expect(canvas).to_be_hidden()
             assert meter_geometry(page) == {"x": 0, "y": 0, "safe": True, "passthrough": True}
-            page.evaluate("cm => window.heldCm=cm+4999", cm)
+            page.evaluate("cm => window.heldCm=cm+2499", cm)
             page.evaluate("ticks(1)")
             expect(canvas).to_be_hidden()
-            page.evaluate("ticks(280)")  # Finish any reserved wind before jumping to the next mark.
+            page.evaluate("ticks(280)")  # Finish the post-reveal interval before the next mark.
 
         page.reload(wait_until="networkidle")
         settings.tap()
@@ -141,7 +143,7 @@ def check_settings(browser, url, hold_distance):
         expect(meter).to_be_hidden()
         page.evaluate("delete window.heldCm")
         page.evaluate("""async () => {
-          for (let i=0; i<32 && document.querySelector('#result').hidden; i++) await ticks(15);
+          for (let i=0; i<120 && document.querySelector('#result').hidden; i++) await ticks(15);
         }""")
         expect(page.locator("#result")).to_be_visible()
         page.locator("#again").tap()
@@ -149,7 +151,7 @@ def check_settings(browser, url, hold_distance):
         expect(meter).to_be_visible()
         assert page.evaluate("musicStarts === 0")
         assert meter_geometry(page)["x"] == 1
-    print("Independent sound switches, saved and reset placement, four flocks from 100 m, exact 2 s cover, rotation and replay passed")
+    print("Independent sound switches, saved and reset placement, four flocks from 25 m, exact 2 s cover, rotation and replay passed")
 
 
 def check_meter_drag(browser, url):

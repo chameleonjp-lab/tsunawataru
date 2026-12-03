@@ -1,5 +1,6 @@
 """Exercise the real HUD, camera, audio and input with a controlled ride distance."""
 import argparse
+from lesson import returning_player
 from playwright.sync_api import expect, sync_playwright
 from settings_checks import check_settings, check_meter_drag
 from wind_checks import check_wind
@@ -33,6 +34,7 @@ def exercise(browser, width, height, touch, timing=False):
         page = ctx.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
+        returning_player(page)
         page.add_init_script("""window.tones = []; window.inputs = []; window.heldCm = 0;
           const tonesByParam = new WeakMap();
           const create = AudioContext.prototype.createOscillator;
@@ -155,7 +157,7 @@ def exercise(browser, width, height, touch, timing=False):
                 assert hidden()
             page.evaluate("delete window.heldCm")
             page.evaluate("""async () => {
-              for (let i = 0; i < 32 && document.querySelector('#result').hidden; i++) await ticks(15);
+              for (let i = 0; i < 120 && document.querySelector('#result').hidden; i++) await ticks(15);
             }""")
             expect(page.locator("#result")).to_be_visible()
             page.locator("#again").click()

@@ -26,11 +26,11 @@ export function observeRide() {
   };
 }
 
-export function observeWind() {
+export function observeScene() {
   const afterRender = Scene.prototype.onAfterRender;
   Scene.prototype.onAfterRender = function (...args) {
     afterRender.apply(this, args);
-    window.gustMesh = this.getObjectByName("GustParticles");
+    window.rideScene = this;
   };
 }
 

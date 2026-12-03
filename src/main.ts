@@ -1,15 +1,18 @@
 import "./style.css";
-import { Clock, STEP, direction, step, newRun, windDurationTicks, flockGather, flockReveal, type Run } from "./physics";
-import { languages, resolveLang, hazardText, type Lang } from "./i18n";
+import { Clock, STEP, direction, step, newRun, startingLean, flockGather, flockReveal, type Run } from "./physics";
+import { languages, resolveLang, birdMessage, type Lang } from "./i18n";
 import { riderSpeech } from "./speech";
 import { makeScene, readView } from "./scene";
 import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
-import { surfaceTap, installInputFeedback, startMusic, stopMusic } from "./feedback";
+import { surfaceTap, installInputFeedback, startMusic, stopMusic, fanfare, stopFanfare } from "./feedback";
 import { createRanking, rankingURL, type SendState } from "./ranking";
 import { rankingText } from "./ranking-text";
 import { stormSky } from "./storm";
 import { installSettings, settingLabels } from "./settings";
 import { birdShadows } from "./birds";
+import { leanLesson } from "./lean-lesson";
+import { rideRewards } from "./ride-rewards";
+import { panicLines, rideWords } from "./ride-text";
 const el = <E extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as E;
 const home = el("home"),
@@ -33,6 +36,10 @@ function write(k: string, value: string) {
     /* Private storage: use this session's value. */
   }
 }
+const lesson = leanLesson(el("lesson"));
+const rewards = rideRewards(el("ride-notice"), el<HTMLCanvasElement>("best-clouds"));
+let lessonSeen = read("leanLesson") === "1", newBest = false;
+let cries: string[] = [], cry = 0;
 function savedBest() {
   const n = Number(read("bestCm"));
   return Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -119,14 +126,13 @@ el("result-ranking").onclick = openRanking;
 
 const motion = el("motion");
 function paintMotion() {
-  const label = state.mode !== "fall" && state.windTicks > 0 ? hazardText[lang][0]
-    : text(state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14);
+  const label = text(state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14);
   if (motion.textContent !== label) motion.textContent = label;
 }
 
 function paintText() {
   document.documentElement.lang = lang;
-  const stateNames = [text(12), text(13), text(14), hazardText[lang][0]].join("\n");
+  const stateNames = [text(12), text(13), text(14)].join("\n");
   document.querySelectorAll<HTMLElement>(".motion").forEach(label => {
     label.dataset.states = stateNames;
   });
@@ -169,6 +175,7 @@ select.addEventListener("change", () => {
 function changeScreen(next: typeof screen) {
   screen = next;
   birds.clear();
+  lesson.hide();
   speak();
   setStorm(next === "result" && resultAt(state.scoreCm).storm);
   document.body.className = next;
@@ -200,6 +207,7 @@ function clearTime() {
 function interrupt() {
   if (screen !== "game") return;
   stopMusic();
+  stopFanfare();
   paused = true;
   speak();
   el("paused").hidden = false;
@@ -216,7 +224,7 @@ function syncButtons() {
 }
 function resume() {
   if (screen !== "game" || document.hidden || graphicsLost || scene?.isContextLost()) return;
-  startMusic();
+  if (!lesson.active) startMusic();
   paused = false;
   el("paused").hidden = true;
   clearTime();
@@ -224,6 +232,7 @@ function resume() {
 }
 async function begin() {
   if (starting || graphicsLost || screen === "game") return;
+  stopFanfare();
   startMusic(true);
   starting = true;
   failed = false;
@@ -231,7 +240,11 @@ async function begin() {
   paintText();
   try {
     await prepare();
-    state = newRun();
+    state = Object.assign(newRun(), startingLean());
+    best = Math.max(best, savedBest());
+    rewards.reset(best);
+    cries = panicLines(lang);
+    newBest = false;
     prev = { ...state };
     clock = new Clock();
     blinkStart = 0;
@@ -258,13 +271,17 @@ async function begin() {
   }
 }
 function saveRun() {
-  best = Math.max(best, savedBest(), state.scoreCm);
+  best = Math.max(best, savedBest());
+  newBest = state.scoreCm > best;
+  best = Math.max(best, state.scoreCm);
   write("bestCm", String(best));
   if (rankingPlay) ranking.finish(rankingPlay, state.scoreCm);
 }
 function finish() {
   stopMusic();
   result.dataset.tier = String(resultAt(state.scoreCm).tier);
+  el("result").querySelector(".resultcard")!.classList.toggle("record", newBest);
+  if (newBest) fanfare(true);
   changeScreen("result");
   scene?.draw(state, "result");
   el("again").focus({ preventScroll: true });
@@ -276,7 +293,7 @@ function blinkTicks(cm: number) {
   if (cm >= 100_000) return Math.round(0.2 / STEP);
   return 0;
 }
-const dot = el("dot"), gauge = el("gauge"), windArrow = el("wind-arrow");
+const dot = el("dot"), gauge = el("gauge");
 let blinkStart = 0, rimBlinkStart = 0;
 const rimBlinkCm = 150_000;
 function paintGauge(shown: Run) {
@@ -285,22 +302,22 @@ function paintGauge(shown: Run) {
   gauge.classList.toggle("no-ring", cm >= 100_000);
   const rimSeconds = Math.floor((clock.tick - rimBlinkStart) * STEP);
   gauge.classList.toggle("rim-off", cm >= rimBlinkCm && rimSeconds % 2 === 1);
-  const windy = shown.windTicks > 0 && shown.mode !== "fall";
-  windArrow.toggleAttribute("hidden", !windy);
-  gauge.classList.toggle("wind-active", windy);
-  gauge.classList.toggle("wind-lit", windy && Math.floor((windDurationTicks - shown.windTicks) / 24) % 2 === 0);
-  if (windy) {
-    // The arrow starts pointing forward (screen up) and turns toward the push.
-    const angle = Math.atan2(shown.windDirection.x, shown.windDirection.forward);
-    windArrow.style.transform = `rotate(${angle}rad)`;
-  }
+  const shake = shown.mode !== "fall" && shown.shakeTicks > 0;
+  gauge.classList.toggle("shaking", shake);
+  const amplitude = 2 + Math.max(0, Math.min(2, (cm - 25000) / 37500));
+  gauge.style.setProperty("--shake", (shake ? Math.sin(shown.shakeTicks * 0.27) * amplitude : 0) + "px");
   const period = blinkTicks(shown.scoreCm);
   dot.hidden = period > 0 && Math.floor((clock.tick - blinkStart) / period) % 2 === 1;
+  const rate = Math.hypot(shown.rollRate, shown.pitchRate);
+  const strength = Math.min(1, rate / (Math.PI / 6));
+  const tail = 7 * strength / (rate || 1);
+  dot.style.background = `hsl(${152 - 148 * strength} 60% 36%)`;
+  dot.style.boxShadow = `${-tail * shown.rollRate}px ${tail * shown.pitchRate}px 2px currentColor`;
   dot.style.transform = `translate(${Math.tanh(shown.roll * 4) * 18}px, ${-Math.tanh(shown.pitch * 4) * 18}px)`;
 }
 function frame(now: number) {
   request = 0;
-  if (screen !== "game" || paused || document.hidden) return;
+  if (screen !== "game" || paused || lesson.active || document.hidden) return;
   if (graphicsLost || scene?.isContextLost()) {
     interrupt();
     return;
@@ -310,12 +327,20 @@ function frame(now: number) {
     step(state, taps);
     if (prev.scoreCm < rimBlinkCm && state.scoreCm >= rimBlinkCm) rimBlinkStart = clock.tick;
     if (blinkTicks(prev.scoreCm) !== blinkTicks(state.scoreCm)) blinkStart = clock.tick;
+    if (state.mode === "brake" && (state.brakeTicks === 1 || state.brakeTicks % 120 === 0)) {
+      cry = (cry + 1 + Math.floor(Math.random() * (cries.length - 1))) % cries.length;
+    }
+    if (state.mode !== "fall") rewards.update(prev.scoreCm, state.scoreCm, clock.tick, lang);
     if (prev.mode !== "fall" && state.mode === "fall") saveRun();
+    if (!lessonSeen && lesson.show(state, rideWords[lang][0])) {
+      stopMusic();
+      return false;
+    }
   });
   last = now;
   const shown = { ...state },
     alpha = Math.min(1, clock.accumulator / STEP);
-  if (prev.mode === state.mode) {
+  if (prev.mode === state.mode && !lesson.active) {
     const keys = [
       "roll",
       "pitch",
@@ -331,17 +356,20 @@ function frame(now: number) {
   paintGauge(shown);
   paintMotion();
   drawHazards();
-  if (state.fallTime >= 0.78) {
+  if (state.fallTime >= 1.6) {
     finish();
     return;
   }
-  schedule();
+  if (!lesson.active) schedule();
 }
 function drawHazards() {
   const riding = state.mode !== "fall";
   birds.draw(riding ? state.flockAge : -1, state.flockStage);
   const hidden = state.flockAge >= flockGather && state.flockAge < flockReveal;
-  const message = state.windTicks > 0 ? hazardText[lang][1] : hidden ? hazardText[lang][2] : undefined;
+  const dark = riding && state.darkTicks > 0;
+  document.body.classList.toggle("blackout", dark);
+  rewards.draw(clock.tick, dark);
+  const message = dark ? rideWords[lang][1] : hidden ? birdMessage[lang] : state.mode === "brake" ? cries[cry] : undefined;
   if (riding && !paused && message) speak(message, scene?.projectMouth());
   else speak();
 }
@@ -366,6 +394,15 @@ surface.addEventListener("pointerdown", (e) => {
     r.width,
     r.height,
   );
+  if (lesson.active) {
+    if (!dir || !lesson.accepts(dir)) return;
+    lesson.hide();
+    lessonSeen = true;
+    write("leanLesson", "1");
+    clearTime();
+    startMusic();
+    schedule();
+  }
   if (dir)
     clock.queue.push({
       at:
@@ -384,6 +421,7 @@ el("result-share").onclick = () => openShare(state.scoreCm);
 el("retry-load").onclick = begin;
 el("again").onclick = begin;
 el("back").onclick = () => {
+  stopFanfare();
   changeScreen("home");
   scene?.draw(newRun(), "home");
   start.focus();
@@ -391,7 +429,7 @@ el("back").onclick = () => {
 el("pause").onclick = interrupt;
 el("resume").onclick = resume;
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { stopMusic(); interrupt(); }
+  if (document.hidden) { stopMusic(); stopFanfare(); interrupt(); }
 });
 window.addEventListener("pagehide", () => { stopMusic(); interrupt(); });
 let landscape = innerWidth > innerHeight;

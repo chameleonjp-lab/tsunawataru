@@ -1,5 +1,6 @@
 """Regression checks for riding, interrupting a run, and retrying a stalled model."""
 import argparse
+from lesson import returning_player
 from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser()
@@ -16,6 +17,7 @@ with sync_playwright() as p:
     browser = engine.launch(**options)
     page = browser.new_page(viewport={"width": 402, "height": 700},
                             is_mobile=True, has_touch=True, locale="ja-JP")
+    returning_player(page)
     page.goto(args.url, wait_until="networkidle")
     deviations = page.evaluate("""async () => {
       const {measureTyreContact} = await import('./tests/tyre-contact.js');

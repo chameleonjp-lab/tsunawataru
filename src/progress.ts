@@ -181,8 +181,8 @@ export function earnedTitle(cm: number, lang: Lang) {
   if (rank === 0) return start;
   if (rank === 100) return peak;
   return template
-    .replace("{r}", ranks.split("|")[(rank - 1) % 10])
-    .replace("{p}", places.split("|")[Math.floor((rank - 1) / 10)]);
+    .replace("{r}", ranks.split("|")[Math.floor((rank - 1) / 10)])
+    .replace("{p}", places.split("|")[(rank - 1) % 10]);
 }
 export function shareURL(lang: Lang, gameName: string, cm?: number) {
   const lines =

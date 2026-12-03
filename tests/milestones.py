@@ -22,7 +22,7 @@ with sync_playwright() as p:
           if (window.testScore !== undefined) {
             const cm = window.testScore;
             delete window.testScore;
-            return {...newRun(), mode:'fall', fallTime:0.76, scoreCm:cm, distance:cm/100};
+            return {...newRun(), mode:'fall', fallTime:1.58, scoreCm:cm, distance:cm/100};
           }""", 1)
         route.fulfill(response=response, body=source)
 

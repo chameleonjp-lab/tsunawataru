@@ -1,5 +1,6 @@
 """Run against npm run dev. Requires Python Playwright and its Chromium or WebKit."""
 import argparse
+from lesson import returning_player
 from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser()
@@ -14,6 +15,7 @@ with sync_playwright() as p:
  page=browser.new_page(viewport={"width":402,"height":700},has_touch=True,is_mobile=True,locale="ja-JP")
  errors=[]
  page.on("pageerror",lambda error: errors.append(str(error)))
+ returning_player(page)
  page.goto(args.url,wait_until="networkidle")
  report=page.evaluate("""async()=>{
  const {loadRig}=await import('/tsunawataru/src/scene.ts'),{newRun}=await import('/tsunawataru/src/physics.ts');

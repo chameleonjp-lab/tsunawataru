@@ -40,12 +40,13 @@ test("eight directions preserve signs, strength and momentum in both orientation
         assert.ok(Math.hypot(right.roll, right.pitch) > 0.04);
       }
 });
-test("each completed 100 m compounds both components of a tap and a new run resets it", () => {
-  for (const [cm, factor] of [[0, 1], [9999, 1], [10000, 1.1], [19999, 1.1], [20000, 1.21], [30000, 1.331]]) {
+test("tap growth is linear to 500 m, capped for all distances and reset on replay", () => {
+  for (const [cm, factor] of [[0, 1], [9999, 1], [10000, 1.05], [19999, 1.05], [20000, 1.1], [30000, 1.15], [50000, 1.25], [110000, 1.25], [1e12, 1.25]]) {
     const start = { ...newRun(), scoreCm: cm, distance: cm / 100 };
     const neutral = { ...start }, tapped = { ...start };
     step(neutral);
     step(tapped, [{ x: 0.6, forward: -0.8 }]);
+    assert.equal(tapped.mode, "ride");
     const change = tuning.impulse * factor * (1 - tuning.damping * STEP);
     assert.ok(Math.abs(tapped.rollRate - neutral.rollRate - change * 0.6) < 1e-12);
     assert.ok(Math.abs(tapped.pitchRate - neutral.pitchRate + change * 0.8) < 1e-12);
@@ -145,65 +146,45 @@ test("opposite taps can recover the first actual brake and continue for a minute
   assert.ok(s.distance > 80);
 });
 
-test("wind starts at 150 m and every 65 m afterward, with 180 fixed steps and no retrigger while stopped", () => {
-  for (const [index, mark] of [150, 215, 280, 345].entries()) {
-    const s = { ...newRun(), origin: mark - 1, local: 0.96, distance: mark - 0.04,
-      scoreCm: mark * 100 - 4, speed: tuning.speed, roll: 0, pitch: 0 };
-    step(s);
-    assert.ok(s.scoreCm < mark * 100);
-    assert.equal(s.windTicks, 0);
-    step(s);
-    assert.ok(s.scoreCm >= mark * 100);
-    if (mark === 150) {
-      assert.equal(s.flockAge, 0);
-      for (let i = 0; i < 285; i++) {
-        assert.equal(s.windTicks, 0);
-        Object.assign(s, { roll: 0, pitch: 0.2, rollRate: 0, pitchRate: 0 });
-        step(s);
-      }
+test("every 25 m schedules exactly one flock, including old wind marks, regardless of time stopped", () => {
+  for (let mark = 25; mark <= 2500; mark += 25) {
+    const s = { ...newRun(), scoreCm: mark * 100 - 1 };
+    advanceHazards(s, s.scoreCm - 1);
+    assert.equal(s.flockAge, -1);
+    s.scoreCm++;
+    advanceHazards(s, s.scoreCm - 1);
+    assert.equal(s.flockStage, mark / 25);
+    for (let age = 0; age < 285; age++) {
+      assert.equal(s.flockAge, age);
+      assert.equal(s.darkTicks + s.shakeTicks, 0);
+      advanceHazards(s, s.scoreCm);
     }
-    assert.equal(s.windTicks, 180);
-    const direction = s.windDirection;
-    assert.equal(Math.sign(direction.x), [0, 1, -1, -1][index]);
-    for (let i = 1; i <= 180; i++) {
-      // Keep a braking rider at this mark without crossing another threshold.
-      Object.assign(s, { roll: 0, pitch: 0.2, rollRate: 0, pitchRate: 0, mode: "brake" });
-      step(s);
-      assert.equal(s.windDirection, direction);
-      assert.equal(s.windTicks, 180 - i);
+    for (let i = 0; i < 400; i++) {
+      assert.equal(s.flockAge, -1);
+      assert.ok(!s.darkTicks || !s.shakeTicks);
+      advanceHazards(s, s.scoreCm);
     }
-    step(s);
-    assert.equal(s.windTicks, 0);
   }
 });
 
-test("wind pushes over time, halves tap impulses and lets the rider carry momentum after it stops", () => {
-  const base = { ...newRun(), roll: 0.11, pitch: -0.03, distance: 216, scoreCm: 21600, mode: "brake" };
-  const tap = { x: -0.8, forward: -0.6 };
-  const normal = { ...base }, normalTap = { ...base };
-  step(normal);
-  step(normalTap, [tap]);
-  const windy = { ...base, windTicks: 1, windDirection: { x: 0.8, forward: 0.6 } }, one = { ...windy }, two = { ...windy };
-  step(windy);
-  step(one, [tap]);
-  step(two, [tap, tap]);
-  for (const rate of ["rollRate", "pitchRate"]) {
-    assert.ok(windy[rate] > normal[rate]);
-    const correction = normalTap[rate] - normal[rate];
-    assert.ok(Math.abs(one[rate] - windy[rate] - correction / 2) < 1e-12);
-    assert.ok(Math.abs(two[rate] - windy[rate] - correction) < 1e-12);
+test("old wind milestones produce neither directional acceleration nor reduced tap strength", () => {
+  for (let cm = 15000; cm < 300000; cm += 6500) {
+    const s = { ...newRun(), scoreCm: cm, pitch: 0, roll: 0, elapsedTicks: 500, mode: "brake" };
+    advanceHazards(s, cm - 1);
+    for (let i = 0; i < 480; i++) {
+      const quiet = { ...s }, tapped = { ...s };
+      step(quiet);
+      step(tapped, [{ x: 0.6, forward: -0.8 }]);
+      const expected = tuning.impulse * (1 + 0.05 * Math.min(5, Math.floor(cm / 10000))) * (1 - 2 * tuning.damping * STEP);
+      assert.equal(Math.hypot(quiet.rollRate, quiet.pitchRate), 0);
+      assert.ok(Math.abs(tapped.rollRate - expected * 0.6) < 1e-10);
+      assert.ok(Math.abs(tapped.pitchRate + expected * 0.8) < 1e-10);
+      advanceHazards(s, cm);
+    }
   }
-  assert.ok(one.roll > 0.10);
-  assert.equal(one.windTicks, 0);
-  const after = { ...one }, afterTap = { ...one };
-  step(after);
-  step(afterTap, [tap]);
-  assert.ok(after.roll > 0.10);
-  assert.ok(Math.abs(afterTap.rollRate - after.rollRate - (normalTap.rollRate - normal.rollRate)) < 1e-12);
 });
 
-
-test("only outward gravity is 20% stronger without a flock or wind", () => {
+test("only outward gravity is 20% stronger outside the flock", () => {
   for (const sign of [-1, 1]) {
     const base = { ...newRun(), mode: "brake", roll: sign * 0.1, pitch: -sign * 0.08 };
     for (const flockAge of [0, 45, 164, 203]) {
@@ -219,14 +200,43 @@ test("only outward gravity is 20% stronger without a flock or wind", () => {
   }
 });
 
-test("a gust due after the meter reappears waits only the remaining interval", () => {
-  const s = { ...newRun(), scoreCm: 60500, flockAge: 220 };
-  advanceHazards(s, 60499); // 150 + 7 × 65, five metres past the birds at 600 m.
-  assert.equal(s.pendingWind, 7);
-  for (let t = 221; t < 285; t++) {
-    assert.equal(s.windTicks, 0);
+test("blackout waits for the end of the safe interval and lasts exactly three seconds", () => {
+  const s = { ...newRun(), scoreCm: 50000, flockAge: 220 };
+  advanceHazards(s, 49999);
+  assert.equal(s.pendingDark, true);
+  // The 500 m flock was also reserved; both flocks keep their full protected interval.
+  for (let i = 0; i < 64 + 285; i++) {
+    assert.equal(s.darkTicks, 0);
     advanceHazards(s, s.scoreCm);
   }
-  assert.equal(s.windTicks, 180);
-  assert.equal(s.pendingWind, -1);
+  for (let i = 180; i > 0; i--) {
+    assert.equal(s.darkTicks, i);
+    advanceHazards(s, s.scoreCm);
+  }
+  assert.equal(s.darkTicks, 0);
+});
+
+test("300 ms delayed observation at 8 taps/s exits every actual stop within 60 seconds", () => {
+  const s = newRun(), history = [];
+  let nextTap = 18, stopped = 0, exits = 0, longest = 0;
+  for (let i = 0; i < 7200 && s.mode !== "fall"; i++) {
+    history.push([s.roll + 0.15 * s.rollRate, s.pitch + 0.15 * s.pitchRate]);
+    const [x, y] = history[Math.max(0, i - 18)], length = Math.hypot(x, y);
+    const tap = i >= nextTap;
+    if (tap) nextTap += 7.5;
+    step(s, tap && length ? [{ x: -x / length, forward: -y / length }] : []);
+    if (s.mode === "brake") stopped++;
+    else if (stopped) { exits++; longest = Math.max(longest, stopped); stopped = 0; }
+    assert.ok(stopped * STEP < 60);
+  }
+  assert.ok(exits > 0 && longest > 0);
+});
+
+test("a rider can cross the former first gust with at most four corrections per second", () => {
+  const s = newRun();
+  for (let i = 0; i < 9000; i++) {
+    const x = 2 * s.roll + s.rollRate, y = 2 * s.pitch + s.pitchRate, n = Math.hypot(x, y);
+    step(s, i % 15 === 0 && n > 0.09 ? [{x: -x / n, forward: -y / n}] : []);
+  }
+  assert.ok(s.distance > 200, String(s.distance));
 });
