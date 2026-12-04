@@ -60,6 +60,7 @@ def exercise(browser, width, height, touch, timing=False):
           }""")
         page.goto(options.url, wait_until="networkidle")
         help_text = page.locator(".homecopy p")
+        expect(help_text).to_contain_text("6秒停止、もしくはバランス崩しすぎたら落下")
         assert ("タップ。" if touch else "左クリック。") in help_text.text_content()
         assert help_text.evaluate("""e => {
           const bounds = node => {
@@ -196,13 +197,86 @@ def exercise(browser, width, height, touch, timing=False):
             }""")
             expect(page.locator("#result")).to_be_visible()
             expect(page.locator("#total")).to_have_text(distance)
+            expect(page.locator("#fall-comment")).to_have_text("バランスを崩しちゃった...")
             assert max(movement) < 0.25, movement  # metres over two rendered simulation ticks
             page.locator("#again").click()
             assert not hidden() and not rim_hidden()
             expect(gauge).to_have_css("border-top-color", "rgb(104, 126, 114)")
             assert not gauge.evaluate("e => e.matches('.no-ring, .half-ring, .wind-active')")
+            check_stop_warning(page)
             page.evaluate("checks.checkFlail()")
         assert not errors, errors
+
+def check_stop_warning(page):
+    # Begin the replay just before each boundary; let the real physics step across it.
+    motion = page.locator("#motion")
+    gauge = page.locator("#gauge")
+    page.evaluate("""async () => {
+      window.heldCm = 7780;
+      await ticks(1);
+      Object.assign(heldRun, {origin: 64, local: 13.8, distance: 77.8, scoreCm: 7780,
+        mode: 'brake', roll: 0, pitch: -0.2, rollRate: 0, pitchRate: 0, elapsedTicks: 3000});
+      delete window.heldCm;
+    }""")
+    for second, hazard in [(3, {"flockStage": 3, "flockAge": 43}),
+                           (4, {"flockAge": -1, "darkTicks": 10}),
+                           (5, {"darkTicks": 0, "shakeTicks": 10})]:
+        page.evaluate("""async ([second, hazard]) => {
+          Object.assign(heldRun, hazard, {brakeTicks: second * 60 - 2});
+          await ticks(1);
+        }""", [second, hazard])
+        expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        page.evaluate("ticks(1)")
+        expect(motion).to_have_text("停止")
+        expect(motion).to_be_visible()
+        expect(motion).to_have_css("background-color", "rgb(170, 32, 40)")
+        if second == 3:
+            expect(gauge).to_be_hidden()
+            # Ask the browser which layer is actually painted above the birds at the label.
+            assert motion.evaluate("""label => {
+              const birds = document.querySelector('#bird-shadows'), r = label.getBoundingClientRect();
+              label.style.pointerEvents = birds.style.pointerEvents = 'auto';
+              const front = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              label.style.pointerEvents = birds.style.pointerEvents = '';
+              return front === label;
+            }""")
+        elif second == 4:
+            assert page.evaluate("document.body.classList.contains('blackout')")
+            page.locator("#pause").tap()
+            page.wait_for_timeout(550)
+            assert page.evaluate("heldRun.brakeTicks") == 240
+            page.locator("#resume").tap()
+        else:
+            assert gauge.evaluate("e => e.classList.contains('shaking')")
+        page.evaluate("ticks(29)")
+        expect(motion).to_have_css("background-color", "rgb(170, 32, 40)")
+        page.evaluate("ticks(1)")
+        expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.evaluate("""async () => {
+      Object.assign(heldRun, {brakeTicks: 358, roll: 0, pitch: -0.2, rollRate: 0, pitchRate: 0});
+      await ticks(1);
+    }""")
+    dot = page.locator("#dot")
+    before = dot.bounding_box()
+    expect(motion).to_have_text("停止")
+    page.evaluate("ticks(1)")
+    expect(motion).to_have_text("落下")
+    rim = gauge.bounding_box()
+    after = dot.bounding_box()
+    assert abs(before["y"] - after["y"]) < 1
+    assert after["y"] + after["height"] < rim["y"] + rim["height"] - 2
+    page.evaluate("ticks(95)")
+    expect(page.locator("#result")).to_be_hidden()
+    page.evaluate("ticks(1)")
+    expect(page.locator("#total")).to_have_text("77.80")
+    comment = page.locator("#fall-comment")
+    expect(comment).to_have_text("止まりすぎて耐えられなかった...")
+    score = page.locator("#result .score").bounding_box()
+    assert comment.bounding_box()["y"] >= score["y"] + score["height"] - 1
+    page.locator("#again").tap()
+    expect(motion).to_have_text("走行中")
+    expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+
 
 def check_record_feedback(browser):
     with browser.new_context(viewport={"width": 402, "height": 700}, locale="ja") as ctx:

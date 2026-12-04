@@ -857,8 +857,10 @@ dialog input {
 }
 
 @media (max-aspect-ratio: 6/5) and (max-height: 730px) {
-  .home #vista { bottom: 59%; }
-  .homecopy { top: 41%; }
+  /* Leave room for the translated rules and all home buttons on short phones. */
+  .home { --home-panel-height: clamp(59%, 425px, 76%); }
+  .home #vista { bottom: var(--home-panel-height); }
+  .homecopy { top: calc(100% - var(--home-panel-height)); }
 }
 @media (min-aspect-ratio: 6/5) and (max-height: 470px) {
   .homecopy { width: min(68vw, 480px); }

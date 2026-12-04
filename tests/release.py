@@ -148,6 +148,10 @@ def check_localized_meter(browser, url):
         widths = []
         for lang, states in [("ja", ["走行中", "停止", "落下"]), ("ru", ["В движении", "Торможение", "Падение"])]:
             page.select_option("#lang", lang)
+            page.set_viewport_size({"width": 320, "height": 568})
+            expect(page.locator("#instructions")).to_contain_text("6")
+            expect(page.locator(".lab-link")).to_be_in_viewport(ratio=1)
+            page.set_viewport_size({"width": 402, "height": 700})
             page.locator("#settings-open").tap()
             page.locator("#meter-x").fill("100")
             page.locator("#meter-y").fill("100")
