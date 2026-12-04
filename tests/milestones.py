@@ -51,10 +51,15 @@ with sync_playwright() as p:
             const number = digits.getBoundingClientRect();
             const unit = score.querySelector("em").getBoundingClientRect();
             const photo = document.querySelector("#result-view").getBoundingClientRect();
+            const comment = document.querySelector("#fall-comment");
+            const reason = comment.getBoundingClientRect();
             const card = document.querySelector(".resultcard").getBoundingClientRect();
             const screen = document.querySelector("#result");
             return digits.getClientRects().length === 1 && unit.top < number.bottom && unit.left >= number.right - 1
                 && (unit.right <= photo.left || number.top >= photo.bottom)
+                && comment.textContent.trim() && reason.top >= score.getBoundingClientRect().bottom - 1
+                && reason.bottom <= document.querySelector(".personal").getBoundingClientRect().top + 1
+                && comment.scrollWidth <= comment.clientWidth
                 && number.left >= card.left && unit.right <= card.right
                 && card.left >= 0 && card.right <= innerWidth && screen.scrollWidth <= screen.clientWidth;
         }"""), (page.viewport_size, page.locator("#total").inner_text())

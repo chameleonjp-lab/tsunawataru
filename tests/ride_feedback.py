@@ -60,6 +60,7 @@ def exercise(browser, width, height, touch, timing=False):
           }""")
         page.goto(options.url, wait_until="networkidle")
         help_text = page.locator(".homecopy p")
+        expect(help_text).to_contain_text("6秒停止、もしくはバランス崩しすぎたら落下")
         assert ("タップ。" if touch else "左クリック。") in help_text.text_content()
         assert help_text.evaluate("""e => {
           const bounds = node => {
@@ -165,6 +166,7 @@ def exercise(browser, width, height, touch, timing=False):
             if not rim_hidden():
                 page.evaluate("ticks(60)")
             assert rim_hidden()
+            page.evaluate("checks.observeScene()")
             page.evaluate("""async () => {
               Object.assign(heldRun, {mode: 'brake', roll: 0, pitch: 0, rollRate: 0,
                 pitchRate: 0, lateral: -0.08, lateralRate: 0});
@@ -182,16 +184,121 @@ def exercise(browser, width, height, touch, timing=False):
             assert abs(dot.bounding_box()["x"] - gauge.bounding_box()["x"] - 1) < 0.1
             page.evaluate("ticks(60)")
             expect(gauge).to_have_css("border-top-color", "rgb(197, 34, 40)")
-            page.evaluate("""async () => {
-              for (let i = 0; i < 120 && document.querySelector('#result').hidden; i++) await ticks(15);
+            # Sample the last visible fall frame, then the first result frame.
+            page.evaluate("ticks(95 - Math.round(heldRun.fallTime * 60))")
+            expect(page.locator("#result")).to_be_hidden()
+            distance = page.locator("#meters").inner_text()
+            movement = page.evaluate("""async () => {
+              const hips = rideScene.getObjectByName('PelvisContact');
+              const pelvis = () => hips.getWorldPosition(rideCamera.position.clone());
+              const eye = rideCamera.position.clone(), before = pelvis();
+              await ticks(1);
+              return [eye.distanceTo(rideCamera.position), before.distanceTo(pelvis())];
             }""")
             expect(page.locator("#result")).to_be_visible()
+            expect(page.locator("#total")).to_have_text(distance)
+            expect(page.locator("#fall-comment")).to_have_text("バランスを崩しちゃった...")
+            assert max(movement) < 0.25, movement  # metres over two rendered simulation ticks
             page.locator("#again").click()
             assert not hidden() and not rim_hidden()
             expect(gauge).to_have_css("border-top-color", "rgb(104, 126, 114)")
             assert not gauge.evaluate("e => e.matches('.no-ring, .half-ring, .wind-active')")
+            check_stop_warning(page)
             page.evaluate("checks.checkFlail()")
         assert not errors, errors
+
+def check_stop_warning(page):
+    # Begin the replay just before each boundary; let the real physics step across it.
+    motion = page.locator("#motion")
+    gauge = page.locator("#gauge")
+    page.evaluate("""async () => {
+      window.heldCm = 7780;
+      await ticks(1);
+      Object.assign(heldRun, {origin: 64, local: 13.8, distance: 77.8, scoreCm: 7780,
+        mode: 'brake', roll: 0, pitch: -0.2, rollRate: 0, pitchRate: 0, elapsedTicks: 3000});
+      delete window.heldCm;
+    }""")
+    for second, hazard in [(3, {"flockStage": 3, "flockAge": 43}),
+                           (4, {"flockAge": -1, "darkTicks": 10}),
+                           (5, {"darkTicks": 0, "shakeTicks": 10})]:
+        page.evaluate("""async ([second, hazard]) => {
+          Object.assign(heldRun, hazard, {brakeTicks: second * 60 - 2});
+          await ticks(1);
+        }""", [second, hazard])
+        expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        page.evaluate("ticks(1)")
+        expect(motion).to_have_text("停止")
+        expect(motion).to_be_visible()
+        expect(motion).to_have_css("background-color", "rgb(170, 32, 40)")
+        if second == 3:
+            expect(gauge).to_be_hidden()
+            # Ask the browser which layer is actually painted above the birds at the label.
+            assert motion.evaluate("""label => {
+              const birds = document.querySelector('#bird-shadows'), r = label.getBoundingClientRect();
+              label.style.pointerEvents = birds.style.pointerEvents = 'auto';
+              const front = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              label.style.pointerEvents = birds.style.pointerEvents = '';
+              return front === label;
+            }""")
+        elif second == 4:
+            assert page.evaluate("document.body.classList.contains('blackout')")
+            page.set_viewport_size({"width": 700, "height": 402})
+            expect(page.locator("#paused")).to_be_visible()
+            page.evaluate("expectClockPaused()")
+            page.set_viewport_size({"width": 402, "height": 700})
+            expect(page.locator("#paused")).to_be_visible()
+            assert page.evaluate("heldRun.brakeTicks") == 240
+            page.locator("#resume").tap()
+            expect(motion).to_have_css("background-color", "rgb(170, 32, 40)")
+        else:
+            assert gauge.evaluate("e => e.classList.contains('shaking')")
+        page.evaluate("ticks(29)")
+        expect(motion).to_have_css("background-color", "rgb(170, 32, 40)")
+        page.evaluate("ticks(1)")
+        expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.evaluate("""async () => {
+      Object.assign(heldRun, {brakeTicks: 358, roll: 0, pitch: -0.2, rollRate: 0, pitchRate: 0});
+      await ticks(1);
+    }""")
+    dot = page.locator("#dot")
+    before = dot.bounding_box()
+    expect(motion).to_have_text("停止")
+    page.evaluate("ticks(1)")
+    expect(motion).to_have_text("落下")
+    rim = gauge.bounding_box()
+    after = dot.bounding_box()
+    assert abs(before["y"] - after["y"]) < 1
+    assert after["y"] + after["height"] < rim["y"] + rim["height"] - 2
+    page.evaluate("ticks(95)")
+    expect(page.locator("#result")).to_be_hidden()
+    page.evaluate("ticks(1)")
+    expect(page.locator("#total")).to_have_text("77.80")
+    comment = page.locator("#fall-comment")
+    expect(comment).to_have_text("止まりすぎて耐えられなかった...")
+    score = page.locator("#result .score").bounding_box()
+    assert comment.bounding_box()["y"] >= score["y"] + score["height"] - 1
+    # Replay from a scrolled result on a short landscape phone, then fall by tilting.
+    page.set_viewport_size({"width": 700, "height": 300})
+    result = page.locator("#result")
+    assert result.evaluate("e => { e.scrollTop = e.scrollHeight; return e.scrollTop; }") > 0
+    page.evaluate("window.heldCm = 0")
+    page.locator("#again").tap()
+    expect(motion).to_have_text("走行中")
+    expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.evaluate("""async () => {
+      await ticks(1);
+      Object.assign(heldRun, {pitch: 0.68, roll: 0});
+      delete window.heldCm;
+      await ticks(1);
+      await ticks(96);
+    }""")
+    expect(result).to_be_visible()
+    assert result.evaluate("e => e.scrollTop") == 0
+    expect(page.locator("#total")).to_have_text("0.00")
+    expect(comment).to_have_text("バランスを崩しちゃった...")
+    expect(page.locator("#total")).to_be_in_viewport(ratio=1)
+    expect(comment).to_be_in_viewport(ratio=1)
+
 
 def check_record_feedback(browser):
     with browser.new_context(viewport={"width": 402, "height": 700}, locale="ja") as ctx:

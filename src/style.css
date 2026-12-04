@@ -374,6 +374,16 @@ dialog {
   pointer-events: none;
 }
 .instrument.obscured { visibility: hidden; }
+/* Only the stop warning stays in front of the flock. Keep the gauge obscured. */
+#motion.stop-warning {
+  position: relative;
+  z-index: 1;
+  visibility: visible;
+  color: white;
+  background: #aa2028;
+  border-radius: 4px;
+}
+#paused { z-index: 2; }
 #speech, #speech svg {
   position: absolute;
   inset: 0;
@@ -653,6 +663,12 @@ dialog input {
   border: 1px solid #647b6f;
   border-radius: 8px;
 }
+#fall-comment {
+  clear: both;
+  margin: 0 0 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
 .result-summary .earned, .result-summary h2 {
   display: flow-root;
 }
@@ -840,9 +856,11 @@ dialog input {
   }
 }
 
-@media (max-aspect-ratio: 6/5) and (max-height: 730px) {
-  .home #vista { bottom: 59%; }
-  .homecopy { top: 41%; }
+@media (aspect-ratio < 6/5) and (max-height: 730px) {
+  /* Leave room for the translated rules and all home buttons on short phones. */
+  .home { --home-panel-height: clamp(59%, 425px, 76%); }
+  .home #vista { bottom: var(--home-panel-height); }
+  .homecopy { top: calc(100% - var(--home-panel-height)); }
 }
 @media (min-aspect-ratio: 6/5) and (max-height: 470px) {
   .homecopy { width: min(68vw, 480px); }

@@ -1,6 +1,6 @@
 import "./style.css";
-import { Clock, STEP, direction, step, newRun, startingLean, flockGather, flockReveal, type Run } from "./physics";
-import { languages, resolveLang, birdMessage, type Lang } from "./i18n";
+import { Clock, STEP, fallDuration, direction, step, newRun, startingLean, flockGather, flockReveal, type Run } from "./physics";
+import { languages, resolveLang, birdMessage, fallComments, type Lang } from "./i18n";
 import { riderSpeech } from "./speech";
 import { makeScene, readView } from "./scene";
 import { earnedTitle, formatDistance, labels, resultAt, shareURL } from "./progress";
@@ -67,8 +67,8 @@ let state = newRun(),
   request = 0;
 const mouse = matchMedia("(hover: hover) and (pointer: fine)");
 function rideInstructions() {
-  const [tap, click, goal] = languages[lang][2];
-  return [mouse.matches ? click : tap, goal] as const;
+  const [tap, click, goal, fallRule] = languages[lang][2];
+  return [mouse.matches ? click : tap, goal, fallRule] as const;
 }
 function text(idx: number) {
   const value = languages[lang][idx];
@@ -141,6 +141,10 @@ el("result-ranking").onclick = openRanking;
 const motion = el("motion");
 function paintMotion() {
   const label = text(state.mode === "ride" ? 12 : state.mode === "brake" ? 13 : 14);
+  const second = Math.round(1 / STEP);
+  const warning = state.mode === "brake" && state.brakeTicks >= 3 * second &&
+    state.brakeTicks % second < second / 2;
+  motion.classList.toggle("stop-warning", warning);
   if (motion.textContent !== label) motion.textContent = label;
 }
 
@@ -168,6 +172,7 @@ function paintText() {
     image.alt = ui[view.label];
     const distance = formatDistance(state.scoreCm, lang);
     el("total").textContent = distance;
+    el("fall-comment").textContent = fallComments[lang][state.brakeTimedOut ? 1 : 0];
     result.style.setProperty("--score-length", String(distance.length));
     el("best-distance").textContent = formatDistance(best, lang);
     el("earned").textContent = earnedTitle(state.scoreCm, lang);
@@ -176,8 +181,8 @@ function paintText() {
     .querySelectorAll<HTMLElement>("[data-t]")
     .forEach((e) => (e.textContent = text(Number(e.dataset.t))));
   el("pause").setAttribute("aria-label", text(10));
-  const [action, goal] = rideInstructions();
-  el("instructions").replaceChildren(action, document.createElement("br"), goal);
+  const [action, goal, fallRule] = rideInstructions();
+  el("instructions").replaceChildren(action, document.createElement("br"), goal, document.createElement("br"), fallRule);
   surface.setAttribute("aria-label", text(2));
   el("gauge").setAttribute("aria-label", text(15));
   el("load").hidden = !starting && !failed;
@@ -306,6 +311,7 @@ function finish() {
   changeScreen("result");
   scene?.draw(state, "result");
   el("again").focus({ preventScroll: true });
+  result.scrollTop = 0;
 }
 // Count simulation ticks so pausing and dropping display frames preserve the phase.
 function blinkTicks(cm: number) {
@@ -337,10 +343,11 @@ function paintGauge(shown: Run) {
   dot.style.background = `hsl(${152 - 148 * strength} 60% 36%)`;
   dot.style.boxShadow = `${-tail * shown.rollRate}px ${tail * shown.pitchRate}px 2px currentColor`;
   // Use one radius for every direction so a diagonal lean cannot cross the rim early.
-  const uprightSlip = falling && shown.roll === 0 && shown.pitch === 0;
+  const atRim = falling && !shown.brakeTimedOut;
+  const uprightSlip = atRim && shown.roll === 0 && shown.pitch === 0;
   const horizontal = uprightSlip ? Math.sign(shown.lateral) : shown.roll;
   const lean = Math.hypot(horizontal, shown.pitch);
-  const reach = falling ? 1 : Math.tanh(lean * 4);
+  const reach = atRim ? 1 : Math.tanh(lean * 4);
   const scale = lean > 0 ? reach / lean : 0;
   dot.style.transform = `translate(calc(${horizontal * scale} * var(--dot-travel)), calc(${-shown.pitch * scale} * var(--dot-travel)))`;
 }
@@ -385,7 +392,7 @@ function frame(now: number) {
   paintGauge(shown);
   paintMotion();
   drawHazards();
-  if (state.fallTime >= 1.6) {
+  if (state.fallTime + 1e-10 >= fallDuration) {
     finish();
     return;
   }

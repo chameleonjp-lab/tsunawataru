@@ -69,6 +69,33 @@ test("braking freezes travel and pedals; eight stable steps are needed to restar
   assert.equal(s.mode, "ride");
   assert.ok(s.distance > 0);
 });
+test("a six-second stop ends the run at the stopped distance with its own cause", () => {
+  const s = { ...newRun(), mode: "brake", origin: 64, local: 13.8, distance: 77.8,
+    scoreCm: 7780, roll: 0, pitch: -0.2, elapsedTicks: 3000 };
+  for (let tick = 1; tick <= 360; tick++) {
+    // Keep the rider leaning, but supported, with ordinary forward corrections.
+    const tap = s.pitchRate + 1.5 * (s.pitch + 0.2) < -0.095;
+    step(s, tap ? [{ x: 0, forward: 1 }] : []);
+    assert.equal(s.scoreCm, 7780);
+    assert.equal(s.brakeTicks, tick);
+    assert.equal(s.brakeTimedOut, tick === 360);
+    assert.equal(s.mode, tick === 360 ? "fall" : "brake");
+  }
+  const nearRecovery = { ...newRun(), mode: "brake", stableTime: 7 * STEP, roll: 0, pitch: 0 };
+  const beforeDeadline = { ...nearRecovery, brakeTicks: 358 };
+  step(beforeDeadline);
+  assert.equal(beforeDeadline.mode, "ride");
+  assert.equal(beforeDeadline.brakeTicks, 0);
+  assert.equal(beforeDeadline.brakeTimedOut, false);
+  const atDeadline = { ...nearRecovery, brakeTicks: 359 };
+  step(atDeadline);
+  assert.equal(atDeadline.mode, "fall");
+  assert.equal(atDeadline.brakeTimedOut, true);
+  const lostSupport = { ...nearRecovery, lateral: 0.06, brakeTicks: 359 };
+  step(lostSupport);
+  assert.equal(lostSupport.mode, "fall");
+  assert.equal(lostSupport.brakeTimedOut, false);
+});
 test("support loss and tilt freeze score at the previous supported step", () => {
   for (const failure of [
     { lateral: 0.06 },

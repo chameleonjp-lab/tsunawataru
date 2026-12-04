@@ -1,5 +1,6 @@
 // Metres, seconds and radians. Positive lean is right / forward.
 export const STEP = 1 / 60;
+export const fallDuration = 1.6;
 const rad = Math.PI / 180;
 export const tuning = Object.freeze({
   radius: 0.26,
@@ -47,6 +48,7 @@ export function newRun() {
     fallTime: 0,
     elapsedTicks: 0,
     brakeTicks: 0,
+    brakeTimedOut: false,
     lastTapTick: -100,
     lastTap: { x: 0, forward: 0 },
     darkTicks: 0,
@@ -112,7 +114,7 @@ export function direction(
 }
 export function step(s: Run, taps: readonly Direction[] = []) {
   if (s.mode === "fall") {
-    s.fallTime += STEP;
+    s.fallTime = Math.min(fallDuration, s.fallTime + STEP);
     return;
   }
   s.elapsedTicks++;
@@ -175,12 +177,14 @@ export function step(s: Run, taps: readonly Direction[] = []) {
         ? s.stableTime + STEP
         : 0;
     s.brakeTicks++;
+    if (s.brakeTicks >= Math.round(6 / STEP)) {
+      s.brakeTimedOut = true;
+      s.mode = "fall";
+      return;
+    }
     if (s.stableTime + 1e-12 >= tuning.resumeTime) {
       s.mode = "ride";
       s.brakeTicks = 0;
-    } else if (s.brakeTicks >= Math.round(6 / STEP)) {
-      s.mode = "fall";
-      return;
     }
   }
   s.speed =

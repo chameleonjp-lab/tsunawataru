@@ -19,6 +19,12 @@ export function observeRide() {
       if (pending !== 0) throw Error("Ride did not consume the frame");
     }
   };
+  window.expectClockPaused = async () => {
+    pending = 1;
+    await new Promise(requestAnimationFrame);
+    if (pending !== 1) throw Error("Ride clock consumed a tick while paused");
+    pending = 0;
+  };
   const project = PerspectiveCamera.prototype.updateProjectionMatrix;
   PerspectiveCamera.prototype.updateProjectionMatrix = function () {
     project.call(this);
