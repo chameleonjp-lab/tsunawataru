@@ -2,7 +2,7 @@ export const languages = {
   ja: [
     "日本語",
     "ツナワタル",
-    ["倒れそうな方向の反対側をタップ。", "倒れそうな方向の反対側を左クリック。", "姿勢を戻して、一本の綱をどこまで渡れる？"],
+    ["倒れそうな方向の反対側をタップ。", "倒れそうな方向の反対側を左クリック。", "姿勢を戻して、一本の綱をどこまで渡れる？", "6秒停止、もしくはバランス崩しすぎたら落下"],
     "スタート",
     "自己ベスト",
     "渡った距離",
@@ -20,7 +20,7 @@ export const languages = {
   en: [
     "English",
     "Tsunawataru",
-    ["Tap the side opposite your lean.", "Left-click the side opposite your lean.", "Find your balance and see how far you can ride."],
+    ["Tap the side opposite your lean.", "Left-click the side opposite your lean.", "Find your balance and see how far you can ride.", "Stay stopped for 6 seconds or lean too far and you fall."],
     "Start",
     "Personal best",
     "Distance crossed",
@@ -38,7 +38,7 @@ export const languages = {
   es: [
     "Español",
     "Tsunawataru",
-    ["Toca el lado contrario a la inclinación.", "Haz clic izquierdo en el lado contrario a la inclinación.", "Recupera el equilibrio y cruza la cuerda."],
+    ["Toca el lado contrario a la inclinación.", "Haz clic izquierdo en el lado contrario a la inclinación.", "Recupera el equilibrio y cruza la cuerda.", "Si te detienes 6 segundos o te inclinas demasiado, caes."],
     "Empezar",
     "Récord personal",
     "Distancia recorrida",
@@ -56,7 +56,7 @@ export const languages = {
   "pt-BR": [
     "Português (Brasil)",
     "Tsunawataru",
-    ["Toque no lado oposto à inclinação.", "Clique com o botão esquerdo no lado oposto à inclinação.", "Recupere o equilíbrio e avance na corda."],
+    ["Toque no lado oposto à inclinação.", "Clique com o botão esquerdo no lado oposto à inclinação.", "Recupere o equilíbrio e avance na corda.", "Se ficar parado por 6 segundos ou se inclinar demais, você cai."],
     "Começar",
     "Recorde pessoal",
     "Distância percorrida",
@@ -74,7 +74,7 @@ export const languages = {
   "zh-Hans": [
     "简体中文",
     "独轮渡索",
-    ["点击身体倾斜方向的另一侧。", "用鼠标左键点击身体倾斜方向的另一侧。", "找回平衡，看看你能骑多远。"],
+    ["点击身体倾斜方向的另一侧。", "用鼠标左键点击身体倾斜方向的另一侧。", "找回平衡，看看你能骑多远。", "连续停下6秒，或身体倾斜过度，就会掉下去。"],
     "开始",
     "个人最佳",
     "骑行距离",
@@ -92,7 +92,7 @@ export const languages = {
   fr: [
     "Français",
     "Tsunawataru",
-    ["Touchez le côté opposé à votre inclinaison.", "Cliquez avec le bouton gauche du côté opposé à votre inclinaison.", "Retrouvez l’équilibre pour avancer sur le fil."],
+    ["Touchez le côté opposé à votre inclinaison.", "Cliquez avec le bouton gauche du côté opposé à votre inclinaison.", "Retrouvez l’équilibre pour avancer sur le fil.", "Un arrêt de 6 secondes ou une inclinaison trop forte te fait tomber."],
     "Commencer",
     "Record personnel",
     "Distance parcourue",
@@ -110,7 +110,7 @@ export const languages = {
   de: [
     "Deutsch",
     "Tsunawataru",
-    ["Tippe entgegen der Neigung.", "Klicke mit der linken Maustaste auf die Seite entgegen der Neigung.", "Finde dein Gleichgewicht und fahre über das Seil."],
+    ["Tippe entgegen der Neigung.", "Klicke mit der linken Maustaste auf die Seite entgegen der Neigung.", "Finde dein Gleichgewicht und fahre über das Seil.", "Du fällst, wenn du 6 Sekunden stillstehst oder zu weit kippst."],
     "Starten",
     "Bestleistung",
     "Gefahrene Strecke",
@@ -128,7 +128,7 @@ export const languages = {
   ko: [
     "한국어",
     "외줄타기",
-    ["기울어지는 쪽의 반대편을 누르세요.", "기울어지는 쪽의 반대편을 마우스 왼쪽 버튼으로 클릭하세요.", "균형을 되찾고 외줄을 건너 보세요."],
+    ["기울어지는 쪽의 반대편을 누르세요.", "기울어지는 쪽의 반대편을 마우스 왼쪽 버튼으로 클릭하세요.", "균형을 되찾고 외줄을 건너 보세요.", "6초 동안 멈춰 있거나 몸이 너무 기울면 떨어져요."],
     "시작",
     "최고 기록",
     "이동 거리",
@@ -146,7 +146,7 @@ export const languages = {
   ru: [
     "Русский",
     "Цунаватару",
-    ["Нажимайте на сторону, противоположную наклону.", "Щёлкайте левой кнопкой мыши на стороне, противоположной наклону.", "Удерживайте равновесие, чтобы ехать по канату."],
+    ["Нажимайте на сторону, противоположную наклону.", "Щёлкайте левой кнопкой мыши на стороне, противоположной наклону.", "Удерживайте равновесие, чтобы ехать по канату.", "Если стоять 6 секунд или слишком сильно наклониться, вы упадёте."],
     "Начать",
     "Личный рекорд",
     "Пройдено",
@@ -164,7 +164,7 @@ export const languages = {
   it: [
     "Italiano",
     "Tsunawataru",
-    ["Tocca il lato opposto a quello verso cui ti inclini.", "Fai clic con il tasto sinistro sul lato opposto a quello verso cui ti inclini.", "Ritrova l’equilibrio e avanza sulla fune."],
+    ["Tocca il lato opposto a quello verso cui ti inclini.", "Fai clic con il tasto sinistro sul lato opposto a quello verso cui ti inclini.", "Ritrova l’equilibrio e avanza sulla fune.", "Se resti fermo per 6 secondi o ti inclini troppo, cadi."],
     "Inizia",
     "Record personale",
     "Distanza percorsa",
@@ -182,7 +182,7 @@ export const languages = {
   "zh-Hant": [
     "繁體中文",
     "獨輪渡索",
-    ["點一下身體傾斜方向的另一側。", "用滑鼠左鍵點選身體傾斜方向的另一側。", "找回平衡，看看你能騎多遠。"],
+    ["點一下身體傾斜方向的另一側。", "用滑鼠左鍵點選身體傾斜方向的另一側。", "找回平衡，看看你能騎多遠。", "連續停下6秒，或身體傾斜過度，就會掉下去。"],
     "開始",
     "個人最佳",
     "騎行距離",
@@ -200,7 +200,7 @@ export const languages = {
   id: [
     "Bahasa Indonesia",
     "Tsunawataru",
-    ["Ketuk sisi yang berlawanan dengan arah miring.", "Klik kiri pada sisi yang berlawanan dengan arah miring.", "Jaga keseimbangan untuk mengayuh di atas tali."],
+    ["Ketuk sisi yang berlawanan dengan arah miring.", "Klik kiri pada sisi yang berlawanan dengan arah miring.", "Jaga keseimbangan untuk mengayuh di atas tali.", "Kamu jatuh jika berhenti selama 6 detik atau terlalu miring."],
     "Mulai",
     "Rekor pribadi",
     "Jarak tempuh",
@@ -218,7 +218,7 @@ export const languages = {
   tr: [
     "Türkçe",
     "Tsunawataru",
-    ["Eğildiğin yönün tersine dokun.", "Eğildiğin yönün tersine sol tıkla.", "Dengeni topla ve ipte ilerle."],
+    ["Eğildiğin yönün tersine dokun.", "Eğildiğin yönün tersine sol tıkla.", "Dengeni topla ve ipte ilerle.", "6 saniye durursan ya da fazla eğilirsen düşersin."],
     "Başla",
     "Kişisel rekor",
     "Gidilen mesafe",
@@ -236,7 +236,7 @@ export const languages = {
   vi: [
     "Tiếng Việt",
     "Tsunawataru",
-    ["Chạm vào phía ngược với hướng nghiêng.", "Nhấp chuột trái vào phía ngược với hướng nghiêng.", "Lấy lại thăng bằng để đạp xe trên dây."],
+    ["Chạm vào phía ngược với hướng nghiêng.", "Nhấp chuột trái vào phía ngược với hướng nghiêng.", "Lấy lại thăng bằng để đạp xe trên dây.", "Bạn sẽ ngã nếu dừng 6 giây hoặc nghiêng quá nhiều."],
     "Bắt đầu",
     "Kỷ lục cá nhân",
     "Quãng đường",
@@ -254,7 +254,7 @@ export const languages = {
   th: [
     "ไทย",
     "สึนะวาตารุ",
-    ["แตะด้านตรงข้ามกับทิศที่เอียง", "คลิกซ้ายด้านตรงข้ามกับทิศที่เอียง", "ทรงตัวแล้วปั่นไปบนเชือกให้ไกลที่สุด"],
+    ["แตะด้านตรงข้ามกับทิศที่เอียง", "คลิกซ้ายด้านตรงข้ามกับทิศที่เอียง", "ทรงตัวแล้วปั่นไปบนเชือกให้ไกลที่สุด", "ถ้าหยุดนาน 6 วินาทีหรือเอียงมากเกินไป คุณจะตก"],
     "เริ่ม",
     "สถิติส่วนตัว",
     "ระยะทาง",
@@ -296,4 +296,22 @@ export const birdMessage: Record<Lang, string> = {
   tr: "Göremiyorum!",
   vi: "Không thấy gì cả!",
   th: "มองไม่เห็นเลย!",
+};
+
+export const fallComments: Record<Lang, readonly [balance: string, timeout: string]> = {
+  ja: ["バランスを崩しちゃった...", "止まりすぎて耐えられなかった..."],
+  en: ["I lost my balance...", "I stopped too long and couldn’t hold on..."],
+  es: ["Perdí el equilibrio...", "Me quedé quieto demasiado tiempo y no aguanté..."],
+  "pt-BR": ["Perdi o equilíbrio...", "Fiquei parado por tempo demais e não aguentei..."],
+  "zh-Hans": ["我没稳住……", "停得太久，撑不住了……"],
+  fr: ["J’ai perdu l’équilibre…", "Je suis resté immobile trop longtemps, j’ai lâché…"],
+  de: ["Ich habe das Gleichgewicht verloren …", "Ich stand zu lange still und konnte mich nicht mehr halten …"],
+  ko: ["균형을 잃어버렸어...", "너무 오래 멈춰 있어서 버틸 수 없었어..."],
+  ru: ["Я потерял равновесие...", "Я слишком долго стоял и не удержался..."],
+  it: ["Ho perso l’equilibrio...", "Sono rimasto fermo troppo a lungo e non ho retto..."],
+  "zh-Hant": ["我沒站穩……", "停太久，撐不住了……"],
+  id: ["Aku kehilangan keseimbangan...", "Aku berhenti terlalu lama dan tak sanggup bertahan..."],
+  tr: ["Dengemi kaybettim...", "Çok uzun süre durdum, daha fazla dayanamadım..."],
+  vi: ["Mình mất thăng bằng rồi...", "Mình dừng quá lâu nên không trụ được nữa..."],
+  th: ["เสียการทรงตัวซะแล้ว...", "หยุดนานเกินไปจนทรงตัวไม่ไหว..."],
 };

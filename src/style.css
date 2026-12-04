@@ -374,6 +374,16 @@ dialog {
   pointer-events: none;
 }
 .instrument.obscured { visibility: hidden; }
+/* Only the stop warning stays in front of the flock. Keep the gauge obscured. */
+#motion.stop-warning {
+  position: relative;
+  z-index: 1;
+  visibility: visible;
+  color: white;
+  background: #aa2028;
+  border-radius: 4px;
+}
+#paused { z-index: 2; }
 #speech, #speech svg {
   position: absolute;
   inset: 0;
@@ -652,6 +662,12 @@ dialog input {
   margin: 0 0 6px 12px;
   border: 1px solid #647b6f;
   border-radius: 8px;
+}
+#fall-comment {
+  clear: both;
+  margin: 0 0 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .result-summary .earned, .result-summary h2 {
   display: flow-root;

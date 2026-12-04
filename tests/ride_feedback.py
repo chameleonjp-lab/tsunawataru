@@ -165,6 +165,7 @@ def exercise(browser, width, height, touch, timing=False):
             if not rim_hidden():
                 page.evaluate("ticks(60)")
             assert rim_hidden()
+            page.evaluate("checks.observeScene()")
             page.evaluate("""async () => {
               Object.assign(heldRun, {mode: 'brake', roll: 0, pitch: 0, rollRate: 0,
                 pitchRate: 0, lateral: -0.08, lateralRate: 0});
@@ -182,10 +183,20 @@ def exercise(browser, width, height, touch, timing=False):
             assert abs(dot.bounding_box()["x"] - gauge.bounding_box()["x"] - 1) < 0.1
             page.evaluate("ticks(60)")
             expect(gauge).to_have_css("border-top-color", "rgb(197, 34, 40)")
-            page.evaluate("""async () => {
-              for (let i = 0; i < 120 && document.querySelector('#result').hidden; i++) await ticks(15);
+            # Sample the last visible fall frame, then the first result frame.
+            page.evaluate("ticks(95 - Math.round(heldRun.fallTime * 60))")
+            expect(page.locator("#result")).to_be_hidden()
+            distance = page.locator("#meters").inner_text()
+            movement = page.evaluate("""async () => {
+              const hips = rideScene.getObjectByName('PelvisContact');
+              const pelvis = () => hips.getWorldPosition(rideCamera.position.clone());
+              const eye = rideCamera.position.clone(), before = pelvis();
+              await ticks(1);
+              return [eye.distanceTo(rideCamera.position), before.distanceTo(pelvis())];
             }""")
             expect(page.locator("#result")).to_be_visible()
+            expect(page.locator("#total")).to_have_text(distance)
+            assert max(movement) < 0.25, movement  # metres over two rendered simulation ticks
             page.locator("#again").click()
             assert not hidden() and not rim_hidden()
             expect(gauge).to_have_css("border-top-color", "rgb(104, 126, 114)")

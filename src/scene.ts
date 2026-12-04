@@ -207,7 +207,7 @@ export function makeScene(
       lastScreen = screen;
       view(screen === "home");
     }
-    const falling = screen === "game" && s.mode === "fall";
+    const falling = s.mode === "fall";
     const fallTime = falling ? s.fallTime * 0.62 : s.fallTime;
     rig.pose(falling ? { ...s, fallTime } : s);
     if (falling) {
