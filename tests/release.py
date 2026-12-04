@@ -295,6 +295,42 @@ def check_interrupted_preview(browser, url):
 
 
 
+def check_share_preview(browser, url):
+    public_url = "https://chameleonjp-lab.github.io/tsunawataru/"
+    with browser.new_context(java_script_enabled=False, user_agent="Twitterbot/1.0") as context:
+        page = context.new_page()
+        response = page.goto(url, wait_until="domcontentloaded")
+        assert response and response.ok, url
+
+        def content(attribute, key):
+            value = page.locator(f'head meta[{attribute}="{key}"]').get_attribute("content")
+            assert value and value.strip(), key
+            return value
+
+        canonical = page.locator('head link[rel="canonical"]').get_attribute("href")
+        assert canonical == content("property", "og:url") == public_url
+        assert content("property", "og:type") == "website"
+        assert content("name", "twitter:card") == "summary_large_image"
+        for key in ("title", "description", "image:alt"):
+            assert content("property", "og:" + key) == content("name", "twitter:" + key), key
+
+        image = content("property", "og:image")
+        assert image == content("name", "twitter:image"), image
+        assert image.startswith(public_url + "social/"), image
+        # The packaged and published tests request the same path from their respective origins.
+        content_type = content("property", "og:image:type")
+        declared = [int(content("property", "og:image:" + dim)) for dim in ("width", "height")]
+        image_url = urljoin(url, image.removeprefix(public_url))
+        assert image_url.startswith(url + "social/"), image_url
+        response = page.goto(image_url)
+        assert response and response.ok, image_url
+        mime = response.headers["content-type"].split(";")[0]
+        assert mime == content_type == "image/jpeg", (image_url, mime)
+        size = page.locator("img").evaluate("img => [img.naturalWidth, img.naturalHeight]")
+        assert size == declared == [1200, 600], (size, declared)
+    print("Share preview: static card and 1200 × 600 JPEG verified")
+
+
 def check_sharing(browser, url):
     # Test external tabs separately from the time-sensitive ride/pause/replay checks.
     # Opening the OS composer backgrounds the game on mobile.
@@ -493,10 +529,12 @@ def main():
         browser = getattr(playwright, args.browser).launch(**options)
         try:
             if args.url:
+                check_share_preview(browser, args.url.rstrip("/") + "/")
                 for mobile in (True, False):
                     play(browser, args.url.rstrip("/") + "/", mobile)
             else:
                 with serve(args.dist) as url:
+                    check_share_preview(browser, url)
                     for mobile in (True, False):
                         play(browser, url, mobile)
                     check_preview_geometry(browser, url)
