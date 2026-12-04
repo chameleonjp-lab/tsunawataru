@@ -151,6 +151,7 @@ def check_localized_meter(browser, url):
             page.locator("#settings-open").tap()
             page.locator("#meter-x").fill("100")
             page.locator("#meter-y").fill("100")
+            expect(page.locator("#preview-marker .gauge-dot")).to_have_css("border-top-color", "rgb(0, 0, 0)")
             preview = page.locator("#preview-marker").evaluate("e => [e.offsetWidth, e.offsetHeight]")
             page.locator("#settings form button").tap()
             page.evaluate("""() => {
@@ -164,6 +165,8 @@ def check_localized_meter(browser, url):
                 range.selectNodeContents(motion);
                 const ink = range.getBoundingClientRect();
                 window.meterSamples.push({state: motion.textContent, size: [r.width, r.height],
+                  rim: getComputedStyle(document.querySelector('#gauge')).borderTopColor,
+                  marker: getComputedStyle(document.querySelector('#dot')).borderTopColor,
                   lines: range.getClientRects().length, fits: ink.left >= r.left && ink.right <= r.right,
                   rightGap: area.right - r.right, bottomGap: area.bottom - r.bottom});
               });
@@ -175,6 +178,8 @@ def check_localized_meter(browser, url):
             samples = page.evaluate("window.meterSamples")
             assert list(dict.fromkeys(s["state"] for s in samples)) == states, samples
             for s in samples:
+                assert s["rim"] == ("rgb(197, 34, 40)" if s["state"] == states[2] else "rgb(104, 126, 114)"), s
+                assert s["marker"] == "rgb(0, 0, 0)", s
                 assert s["lines"] == 1 and s["fits"] and s["size"] == samples[0]["size"], s
                 assert abs(s["rightGap"]) <= 0.05 and abs(s["bottomGap"]) <= 0.05, s
                 assert all(abs(a - b) <= 0.5 for a, b in zip(s["size"], preview)), (s, preview)

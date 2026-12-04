@@ -18,6 +18,7 @@ def hold_distance(route):
     assert start in source
     source = source.replace(start, start + """
       if (window.heldCm !== undefined) {
+        window.heldRun = s;
         window.inputs.push(...taps);
         const previousCm = s.scoreCm;
         s.scoreCm = window.heldCm;
@@ -160,13 +161,34 @@ def exercise(browser, width, height, touch, timing=False):
                 page.evaluate("cm => window.heldCm = cm", cm + 49999)
                 page.evaluate("ticks", period)
                 assert hidden()
-            page.evaluate("delete window.heldCm")
+            # Release a level rider over the left edge while the 1,500 m rim is off.
+            if not rim_hidden():
+                page.evaluate("ticks(60)")
+            assert rim_hidden()
+            page.evaluate("""async () => {
+              Object.assign(heldRun, {mode: 'brake', roll: 0, pitch: 0, rollRate: 0,
+                pitchRate: 0, lateral: -0.08, lateralRate: 0});
+              delete window.heldCm;
+              await ticks(1);
+            }""")
+            expect(page.locator("#motion")).to_have_text("落下")
+            expect(gauge).to_have_css("border-top-color", "rgb(197, 34, 40)")
+            # The dot continues its own blink. Measure its actual border on a visible tick.
+            if hidden():
+                page.evaluate("ticks(24)")
+            dot = page.locator("#dot")
+            expect(dot).to_be_visible()
+            expect(dot).to_have_css("border-left-color", "rgb(0, 0, 0)")
+            assert abs(dot.bounding_box()["x"] - gauge.bounding_box()["x"] - 1) < 0.1
+            page.evaluate("ticks(60)")
+            expect(gauge).to_have_css("border-top-color", "rgb(197, 34, 40)")
             page.evaluate("""async () => {
               for (let i = 0; i < 120 && document.querySelector('#result').hidden; i++) await ticks(15);
             }""")
             expect(page.locator("#result")).to_be_visible()
             page.locator("#again").click()
             assert not hidden() and not rim_hidden()
+            expect(gauge).to_have_css("border-top-color", "rgb(104, 126, 114)")
             assert not gauge.evaluate("e => e.matches('.no-ring, .half-ring, .wind-active')")
             page.evaluate("checks.checkFlail()")
         assert not errors, errors

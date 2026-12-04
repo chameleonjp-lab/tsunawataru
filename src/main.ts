@@ -337,10 +337,12 @@ function paintGauge(shown: Run) {
   dot.style.background = `hsl(${152 - 148 * strength} 60% 36%)`;
   dot.style.boxShadow = `${-tail * shown.rollRate}px ${tail * shown.pitchRate}px 2px currentColor`;
   // Use one radius for every direction so a diagonal lean cannot cross the rim early.
-  const lean = Math.hypot(shown.roll, shown.pitch);
+  const uprightSlip = falling && shown.roll === 0 && shown.pitch === 0;
+  const horizontal = uprightSlip ? Math.sign(shown.lateral) : shown.roll;
+  const lean = Math.hypot(horizontal, shown.pitch);
   const reach = falling ? 1 : Math.tanh(lean * 4);
   const scale = lean > 0 ? reach / lean : 0;
-  dot.style.transform = `translate(calc(${shown.roll * scale} * var(--dot-travel)), calc(${-shown.pitch * scale} * var(--dot-travel)))`;
+  dot.style.transform = `translate(calc(${horizontal * scale} * var(--dot-travel)), calc(${-shown.pitch * scale} * var(--dot-travel)))`;
 }
 function frame(now: number) {
   request = 0;
