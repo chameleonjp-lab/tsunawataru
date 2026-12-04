@@ -856,7 +856,7 @@ dialog input {
   }
 }
 
-@media (max-aspect-ratio: 6/5) and (max-height: 730px) {
+@media (aspect-ratio < 6/5) and (max-height: 730px) {
   /* Leave room for the translated rules and all home buttons on short phones. */
   .home { --home-panel-height: clamp(59%, 425px, 76%); }
   .home #vista { bottom: var(--home-panel-height); }

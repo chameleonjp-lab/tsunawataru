@@ -242,10 +242,14 @@ def check_stop_warning(page):
             }""")
         elif second == 4:
             assert page.evaluate("document.body.classList.contains('blackout')")
-            page.locator("#pause").tap()
-            page.wait_for_timeout(550)
+            page.set_viewport_size({"width": 700, "height": 402})
+            expect(page.locator("#paused")).to_be_visible()
+            page.evaluate("expectClockPaused()")
+            page.set_viewport_size({"width": 402, "height": 700})
+            expect(page.locator("#paused")).to_be_visible()
             assert page.evaluate("heldRun.brakeTicks") == 240
             page.locator("#resume").tap()
+            expect(motion).to_have_css("background-color", "rgb(170, 32, 40)")
         else:
             assert gauge.evaluate("e => e.classList.contains('shaking')")
         page.evaluate("ticks(29)")
@@ -273,9 +277,27 @@ def check_stop_warning(page):
     expect(comment).to_have_text("止まりすぎて耐えられなかった...")
     score = page.locator("#result .score").bounding_box()
     assert comment.bounding_box()["y"] >= score["y"] + score["height"] - 1
+    # Replay from a scrolled result on a short landscape phone, then fall by tilting.
+    page.set_viewport_size({"width": 700, "height": 300})
+    result = page.locator("#result")
+    assert result.evaluate("e => { e.scrollTop = e.scrollHeight; return e.scrollTop; }") > 0
+    page.evaluate("window.heldCm = 0")
     page.locator("#again").tap()
     expect(motion).to_have_text("走行中")
     expect(motion).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.evaluate("""async () => {
+      await ticks(1);
+      Object.assign(heldRun, {pitch: 0.68, roll: 0});
+      delete window.heldCm;
+      await ticks(1);
+      await ticks(96);
+    }""")
+    expect(result).to_be_visible()
+    assert result.evaluate("e => e.scrollTop") == 0
+    expect(page.locator("#total")).to_have_text("0.00")
+    expect(comment).to_have_text("バランスを崩しちゃった...")
+    expect(page.locator("#total")).to_be_in_viewport(ratio=1)
+    expect(comment).to_be_in_viewport(ratio=1)
 
 
 def check_record_feedback(browser):

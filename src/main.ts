@@ -311,6 +311,7 @@ function finish() {
   changeScreen("result");
   scene?.draw(state, "result");
   el("again").focus({ preventScroll: true });
+  result.scrollTop = 0;
 }
 // Count simulation ticks so pausing and dropping display frames preserve the phase.
 function blinkTicks(cm: number) {
