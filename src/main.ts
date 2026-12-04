@@ -319,11 +319,13 @@ let blinkStart = 0, rimBlinkStart = 0;
 const rimBlinkCm = 150_000;
 function paintGauge(shown: Run) {
   const cm = shown.scoreCm;
+  const falling = shown.mode === "fall";
   gauge.classList.toggle("half-ring", cm >= 50_000 && cm < 100_000);
   gauge.classList.toggle("no-ring", cm >= 100_000);
   const rimSeconds = Math.floor((clock.tick - rimBlinkStart) * STEP);
-  gauge.classList.toggle("rim-off", cm >= rimBlinkCm && rimSeconds % 2 === 1);
-  const shake = shown.mode !== "fall" && shown.shakeTicks > 0;
+  gauge.classList.toggle("falling", falling);
+  gauge.classList.toggle("rim-off", !falling && cm >= rimBlinkCm && rimSeconds % 2 === 1);
+  const shake = !falling && shown.shakeTicks > 0;
   gauge.classList.toggle("shaking", shake);
   const amplitude = 2 + Math.max(0, Math.min(2, (cm - 25000) / 37500));
   gauge.style.setProperty("--shake", (shake ? Math.sin(shown.shakeTicks * 0.27) * amplitude : 0) + "px");
@@ -334,7 +336,11 @@ function paintGauge(shown: Run) {
   const tail = 7 * strength / (rate || 1);
   dot.style.background = `hsl(${152 - 148 * strength} 60% 36%)`;
   dot.style.boxShadow = `${-tail * shown.rollRate}px ${tail * shown.pitchRate}px 2px currentColor`;
-  dot.style.transform = `translate(${Math.tanh(shown.roll * 4) * 18}px, ${-Math.tanh(shown.pitch * 4) * 18}px)`;
+  // Use one radius for every direction so a diagonal lean cannot cross the rim early.
+  const lean = Math.hypot(shown.roll, shown.pitch);
+  const reach = falling ? 1 : Math.tanh(lean * 4);
+  const scale = lean > 0 ? reach / lean : 0;
+  dot.style.transform = `translate(calc(${shown.roll * scale} * var(--dot-travel)), calc(${-shown.pitch * scale} * var(--dot-travel)))`;
 }
 function frame(now: number) {
   request = 0;

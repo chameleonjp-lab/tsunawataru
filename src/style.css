@@ -217,11 +217,15 @@ em {
   width: max-content;
 }
 .gauge {
+  --gauge-size: 47px;
+  --dot-size: 10px;
+  --rim-width: 1px;
+  --dot-travel: calc((var(--gauge-size) - var(--dot-size)) / 2 - var(--rim-width));
   position: relative;
-  border: 1px solid #687e72;
+  border: var(--rim-width) solid #687e72;
   border-radius: 50%;
-  width: 47px;
-  height: 47px;
+  width: var(--gauge-size);
+  height: var(--gauge-size);
   margin: auto;
   background:
     linear-gradient(90deg, transparent 49%, #48645e65 49% 51%, transparent 51%),
@@ -232,6 +236,7 @@ em {
   .gauge.shaking { transform: none; border-color: #884223; }
 }
 .gauge.rim-off { border-color: transparent; box-shadow: none; }
+.gauge.falling { border-color: #c52228; box-shadow: 0 0 0 1px #c52228; }
 .ring {
   position: absolute;
   inset: 0;
@@ -249,11 +254,11 @@ em {
   left: 50%;
   top: 50%;
   background: #a9381d;
-  border: 1px solid white;
-  width: 10px;
-  height: 10px;
+  border: 1px solid black;
+  width: var(--dot-size);
+  height: var(--dot-size);
   border-radius: 50%;
-  margin: -5px;
+  margin: calc(var(--dot-size) / -2);
 }
 .motion {
   display: block;
