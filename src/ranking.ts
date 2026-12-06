@@ -1,7 +1,10 @@
 import { gameURL } from "./progress";
+import { createGuestCounter } from "./guest-count-batch";
 
 const api = "https://mlpnjgezrnhdxsxolyzj.supabase.co/rest/v1/rpc/";
 const key = "sb_publishable_drzcy0v97knU6FgjqSgBHw_0A9XPdFM";
+// Server-first activation only, in a separate checked rollout. No v2 to v1 fallback.
+const guestBatchEnabled = false;
 const queuePrefix = "tsunawataru.v1.queue.";
 const official = location.origin + location.pathname.replace(/index\.html$/, "") === gameURL;
 export const rankingURL = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru";
@@ -21,6 +24,19 @@ async function rpc(name: string, params: Record<string, unknown>) {
 }
 
 export function createRanking(onStatus: (id: string, status: SendState) => void) {
+  const guest = official ? createGuestCounter({
+    win: window, enabled: guestBatchEnabled, send: async params => {
+      const response = await fetch(api + "tsunawataru_start_batch_v1", {
+        method: "POST", headers: { apikey: key, "Content-Type": "application/json" },
+        body: JSON.stringify(params), credentials: "omit", redirect: "error", keepalive: true,
+        signal: globalThis.AbortSignal?.timeout?.(8000),
+      });
+      if (response.ok) return response.json();
+      const header = response.headers.get("Retry-After") ?? "";
+      const seconds = /^\d+$/.test(header) ? Number(header) : Math.max(0,(Date.parse(header)-Date.now())/1000);
+      return {status:"retry",retry_after_seconds:Number.isFinite(seconds)?seconds:0};
+    },
+  }) : undefined;
   const pending = new Map<string, Entry>();
   const sending = new Set<string>();
   let player: string | undefined;
@@ -71,20 +87,33 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
       for (const k of Object.keys(localStorage).filter(k => k.startsWith(queuePrefix))) {
         try {
           const entry = JSON.parse(localStorage.getItem(k) || "null");
-          if (!entry || !Number.isFinite(entry.time) || Date.now() - entry.time > 7 * 86400000) forget(k);
-          else pending.set(k, entry);
-        } catch { forget(k); }
+          // Keep malformed entries on disk for inspection; the existing v1
+          // path still owns valid (including older than seven days) receipts.
+          if (entry && Number.isFinite(entry.time) && typeof entry.id === "string" &&
+              (entry.cm === null || Number.isFinite(entry.cm)) &&
+              k === queuePrefix + entry.id + (entry.cm === null ? ".start" : ".result")) pending.set(k,entry);
+        } catch { /* Retain legacy record and do not submit malformed entries. */ }
       }
     } catch {}
     for (const [k, entry] of pending) void deliver(k, entry);
   }
   window.addEventListener("online", flush);
   window.addEventListener("pageshow", flush);
+  if (guest) {
+    const continueGuest = () => void guest.flush();
+    window.addEventListener("online", continueGuest);
+    window.addEventListener("pageshow", continueGuest);
+    window.addEventListener("pagehide", () => void guest.flush(true));
+    document.addEventListener("visibilitychange", () => void guest.flush(document.visibilityState === "hidden"));
+    window.setInterval(continueGuest,5000);
+    continueGuest();
+  }
   return {
     begin(name: string): Play | undefined {
       if (!globalThis.crypto?.randomUUID) return;
       const play = { id: crypto.randomUUID(), name: name || null, player: name ? playerId() : null, time: Date.now() };
-      if (official) enqueue({ ...play, cm: null });
+      if (guest && guestBatchEnabled && play.name === null) guest.record(play.id,play.time);
+      else if (official) enqueue({ ...play, cm: null });
       return play;
     },
     finish(play: Play, cm: number) {
