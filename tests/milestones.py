@@ -28,11 +28,17 @@ with sync_playwright() as p:
         route.fulfill(response=response, body=source)
 
     page.route("**/src/physics.ts*", start_at_finish)
-    page.add_init_script("localStorage.setItem('tsunawataru.v1.bestCm','200001')")
+    page.add_init_script("""
+        localStorage.setItem('tsunawataru.v1.bestCm','200001');
+        // The locale matrix exercises the text/PNG fallback, not the OS share sheet.
+        Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false });
+    """)
 
     def result_share_text():
         # Capture the actual button action without leaving this run during the locale matrix.
-        href = page.locator("#result-post").evaluate("""button => {
+        button = page.locator("#result-post")
+        expect(button).to_be_enabled()
+        href = button.evaluate("""button => {
             let target;
             const open = window.open;
             try {
@@ -43,6 +49,7 @@ with sync_playwright() as p:
             }
             return target;
         }""")
+        assert href, "Expected X fallback to open once the result image is ready"
         return parse_qs(urlparse(href).query)["text"][0]
 
     def check_score_layout():
