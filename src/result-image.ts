@@ -106,9 +106,12 @@ export function createResultShare(ui: Controls) {
   let sequence = 0;
   let signature = "";
   let current: Card | null = null;
+  let image: Blob | null = null;
   let file: File | null = null;
+  let sharing = false;
+  const filename = "tsunawataru-result.png";
   function clear() {
-    ++sequence; signature = ""; current = null; file = null;
+    ++sequence; signature = ""; current = null; image = null; file = null; sharing = false;
     ui.share.disabled = true; ui.save.disabled = true;
     ui.options.open = false; ui.intent.removeAttribute("href"); ui.status.hidden = true;
   }
@@ -124,7 +127,13 @@ export function createResultShare(ui: Controls) {
     ui.intent.href = card.intent;
     void renderResultImage(card).then(blob => {
       if (run !== sequence) return;
-      file = new File([blob], "tsunawataru-result.png", { type: "image/png" });
+      image = blob;
+      try {
+        file = typeof File === "function" ? new File([blob], filename, { type: "image/png" }) : null;
+      } catch {
+        // Blob download remains available without native File support.
+        file = null;
+      }
       ui.share.disabled = false; ui.save.disabled = false;
     }).catch(() => {
       if (run !== sequence) return;
@@ -133,34 +142,44 @@ export function createResultShare(ui: Controls) {
       ui.share.disabled = false;
     });
   }
-  ui.save.onclick = () => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
+  function saveImage() {
+    if (!image) return;
+    const url = URL.createObjectURL(image);
     const a = document.createElement("a");
-    a.href = url; a.download = file.name;
+    a.href = url; a.download = filename;
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
+  }
+  ui.save.onclick = saveImage;
   function showFallback() {
     ui.options.open = true;
     ui.label.focus({ preventScroll: true });
   }
   ui.share.onclick = () => {
     const card = current;
-    if (!card) return;
-    if (!file) { prepare(card); showFallback(); return; }
+    if (!card || sharing) return;
+    const openComposer = () => {
+      try { window.open(card.intent, "_blank", "noopener,noreferrer"); } catch { /* Manual link stays available. */ }
+    };
+    const manual = () => {
+      showFallback();
+      try { saveImage(); } catch { /* Manual save can be retried. */ }
+      openComposer();
+    };
+    if (!file) { manual(); return; }
     const text = new URL(card.intent).searchParams.get("text") ?? "";
     const data = { files: [file], text: text.endsWith("\n" + gameURL) ? text.slice(0, -gameURL.length - 1) : text, url: gameURL };
+    let supported = false;
+    try { supported = typeof navigator.share === "function" && navigator.canShare?.(data) === true; } catch { /* Use manual fallback. */ }
+    if (!supported) { manual(); return; }
+    sharing = true;
     const run = sequence;
-    const fallback = (error?: unknown) => {
-      if (run !== sequence || (error instanceof DOMException && error.name === "AbortError")) return;
-      showFallback();
+    const settle = (error?: unknown) => {
+      if (run !== sequence) return;
+      sharing = false;
+      if (error && (error as { name?: string }).name !== "AbortError") showFallback();
     };
-    try {
-      if (typeof navigator.share === "function" && navigator.canShare?.(data)) {
-        void navigator.share(data).catch(fallback);
-      } else fallback();
-    } catch (error) { fallback(error); }
+    try { void Promise.resolve(navigator.share(data)).then(() => settle(), settle); } catch (error) { settle(error); }
   };
   clear();
   return { clear, prepare };
