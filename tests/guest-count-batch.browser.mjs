@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createRequire, stripTypeScriptTypes} from 'node:module';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const src=await readFile(new URL('../src/guest-count-batch.ts',import.meta.url),'utf8');
+const ranking=await readFile(new URL('../src/ranking.ts',import.meta.url),'utf8');
+const fake='https://fixture.example';
+const t=Date.parse('2026-12-06T14:59:59Z');
+const id=n=>'83f1e99b-1546-4a6f-8870-'+String(n).padStart(12,'0');
+const browser=await chromium.launch({args:['--no-sandbox'],...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+const ctx=await browser.newContext({serviceWorkers:'block'});
+const observed=[];
+let rejectV2=false;
+await ctx.route('**/*',async route=>{
+ const url=new URL(route.request().url());
+ if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='POST'){
+  const method=url.pathname.split('/').pop(), data=route.request().postDataJSON();
+  observed.push({method,data});
+  assert.ok(['tsunawataru_start_v1','tsunawataru_finish_v1','tsunawataru_start_batch_v1'].includes(method));
+  if(rejectV2 && method.endsWith('_batch_v1')) return route.abort('failed');
+  const payload=method.endsWith('_batch_v1')
+   ? {status:'accepted',accepted_through:data.p_from+data.p_play_ids.length-1}:true;
+  return route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:payload});
+ }
+ if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='OPTIONS'){
+  return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST',
+    'access-control-allow-headers':'apikey,content-type'}});
+ }
+ if(url.origin!==fake) return route.abort('blockedbyclient');
+ const rank=ranking.replace('from "./progress"','from "/progress.js"').replace('from "./guest-count-batch"','from "/guest.js"');
+ const bodies={
+  '/enabled.js':stripTypeScriptTypes(rank.replace('const guestBatchEnabled = false','const guestBatchEnabled = true')),
+  '/disabled.js':stripTypeScriptTypes(rank),'/guest.js':stripTypeScriptTypes(src),
+  '/progress.js':`export const gameURL=location.origin+location.pathname`,
+ };
+ if(bodies[url.pathname]) return route.fulfill({contentType:'text/javascript',body:bodies[url.pathname]});
+ return route.fulfill({contentType:'text/html',body:`<script type=module>
+ import {createGuestOutbox} from '/guest.js';
+ import {createRanking} from '/${url.searchParams.has('enabled')?'enabled':'disabled'}.js';
+ window.state = []; window.rank = createRanking((...args)=>state.push(args));
+ window.outbox = createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName:'isolated-outbox-model'});
+ </script>`});
+});
+await ctx.addInitScript(t=>{ Date.now=()=>window.testNow??t; },t);
+const tab=async(enabled=false)=>{const page=await ctx.newPage();await page.goto(fake+'/?'+(enabled?'enabled':'disabled'));await page.waitForFunction(()=>window.rank);return page;};
+const app=(p,id,time=t)=>p.evaluate(([id,time])=>outbox.append([{id,time,day:new Date(time+9*3600000).toISOString().slice(0,10)}]),[id,time]);
+const claim=(p,now,key,close=false)=>p.evaluate(args=>outbox.claim(...args),[now,key,close]);
+const settle=(p,packet,result,now)=>p.evaluate(args=>outbox.settle(...args),[packet,result,now,.5]);
+const until=async fn=>{for(let i=0;i<230;i++){if(await fn())return;await new Promise(r=>setTimeout(r,30));}assert.fail('timed out');};
+try {
+ const [a,b]=await Promise.all([tab(),tab()]);
+ await Promise.all([app(a,id(1)),app(b,id(1)),app(b,id(2),t+2000)]);
+ assert.equal(await claim(b,t+59_999,'pre'),null);
+ const lease=await Promise.all([claim(a,t+62_000,'A'),claim(b,t+62_000,'B')]);
+ assert.equal(lease.filter(Boolean).length,1);
+ const first=lease.find(Boolean);
+ assert.deepEqual(first.rows.map(r=>r.id).sort(),[id(1),id(2)]);
+ assert.deepEqual(first.rows.map(r=>r.day).sort(),['2026-12-06','2026-12-07']);
+ await app(a,id(3),t+62_001);
+ await settle(a,first,{status:'accepted',accepted_through:1,retry_after_seconds:60},t+62_002);
+ assert.equal(await claim(b,t+120_000,'no-close-bypass',true),null);
+ const second=await claim(b,t+123_000,'next');
+ assert.deepEqual(second.rows.map(r=>r.seq),[2,3]);
+ await settle(b,second,null,t+123_001);
+ await b.close();
+ const restored=await tab();
+ const muchLater=t+123_001+365*86400000;
+ const retry=await claim(restored,muchLater,'retry');
+ assert.equal(retry.state.producer,first.state.producer);
+ assert.deepEqual(retry.rows,second.rows);
+ await settle(a,second,{status:'invalid',reason:'slot_conflict'},muchLater);
+ await settle(restored,retry,{status:'accepted',accepted_through:3},muchLater);
+ await app(restored,id(1),muchLater);
+ assert.equal(await claim(a,muchLater+60_001,'no-duplicate',true),null);
+ for(let i=21;i<56;i++) await app(a,id(i),muchLater+70_000+i);
+ const closing=await claim(a,muchLater+71_000,'close-before-minute',true);
+ assert.equal(closing.rows.length,30);
+ assert.equal(await claim(restored,muchLater+71_000,'still-leased',true),null);
+ const expired=await claim(restored,muchLater+91_001,'expired-owner-replaced',true);
+ assert.deepEqual(expired.rows,closing.rows);
+ await settle(a,closing,{status:'accepted',accepted_through:33},muchLater+91_002);
+ assert.equal(await claim(a,muchLater+91_002,'replacement-still-leased',true),null);
+ assert.equal(await settle(restored,expired,{status:'invalid',reason:'slot_conflict'},muchLater+91_003),'slot_conflict');
+ assert.equal(await claim(restored,muchLater+1_000_000,'halted-records-held',true),null);
+
+
+ const legacy=await a.evaluate(old=>{
+  const p=rank.begin(''); localStorage.setItem('tsunawataru.v1.queue.'+old+'.start',JSON.stringify(
+    {id:old,player:null,name:null,time:Date.now()-30*86400000,cm:null}));rank.retry();return p;
+ },id(9));
+ await until(()=>observed.some(x=>x.data.p_play_id===id(9)));
+ assert.ok(observed.some(x=>x.method==='tsunawataru_start_v1' && x.data.p_play_id===legacy.id));
+ const c=await tab(true);
+ const named=await c.evaluate(()=>rank.begin('tester'));
+ await until(()=>observed.some(x=>x.method==='tsunawataru_start_v1' && x.data.p_play_id===named.id));
+ await c.evaluate(p=>rank.finish(p,0),named);
+ await until(()=>observed.some(x=>x.method==='tsunawataru_finish_v1' && x.data.p_play_id===named.id));
+ assert.deepEqual(observed.find(x=>x.method==='tsunawataru_finish_v1' && x.data.p_play_id===named.id).data,{
+  p_play_id:named.id,p_player_id:named.player,p_version:'rope-1',p_distance_cm:0,
+ });
+ const guest1=await c.evaluate(()=>rank.begin(''));
+ assert.equal(guest1.player,null);
+ await c.evaluate(t=>{window.testNow=t+2000},t);
+ const guest2=await c.evaluate(()=>rank.begin(''));
+ rejectV2=true;
+ await c.evaluate(t=>{window.testNow=t+62_000;window.dispatchEvent(new Event('online'))},t);
+ await until(()=>observed.some(x=>x.method.endsWith('_batch_v1') && x.data.p_play_ids.includes(guest1.id)));
+ const sent=observed.filter(x=>x.method.endsWith('_batch_v1'));
+ await c.waitForTimeout(100);
+ await c.close();
+ rejectV2=false;
+ const reopened=await tab(false);
+ await reopened.evaluate(t=>{window.testNow=t+125_000;window.dispatchEvent(new Event('online'))},t);
+ await until(()=>observed.filter(x=>x.method.endsWith('_batch_v1')).length>sent.length);
+ const recovered=observed.filter(x=>x.method.endsWith('_batch_v1')).at(-1).data;
+ assert.deepEqual(recovered,sent[0].data);
+ assert.deepEqual(recovered.p_play_ids,[guest1.id,guest2.id]);
+ assert.deepEqual(recovered.p_play_days,['2026-12-06','2026-12-07']);
+ assert.ok(!observed.some(x=>[guest1.id,guest2.id].includes(x.data.p_play_id)));
+ console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
+}finally{await browser.close();}

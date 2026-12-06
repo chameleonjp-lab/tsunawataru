@@ -1,0 +1,194 @@
+const JOURNAL = "tsunawataru.v2.guest.";
+const USED = "tsunawataru.v2.guest-used";
+const DB = "tsunawataru-guest-start-v2";
+const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const maxSeq = 2147483647;
+type Receipt = { id: string; time: number; day: string };
+type Stored = Receipt & { seq: number };
+type State = {producer: string; last: number; ack: number; due: number; failures: number; leaseUntil: number; owner?:string; halted?:string};
+type Packet = {state: State; rows: Stored[]};
+type Wire = {p_producer_id:string;p_from:number;p_play_ids:string[];p_play_days:string[]};
+type Answer = {status?:unknown;accepted_through?:unknown;retry_after_seconds?:unknown;reason?:unknown};
+
+function validReceipt(id: string, time: number): Receipt | null {
+  if (!uuidV4.test(id) || !Number.isSafeInteger(time) || time < 0 || time > 253402214399999) return null;
+  return {id,time,day:new Date(time + 9 * 3_600_000).toISOString().slice(0,10)};
+}
+const waitFor = <T>(q:IDBRequest<T>) => new Promise<T>((resolve,reject) => {
+  q.onsuccess = () => resolve(q.result);
+  q.onerror = () => reject(q.error);
+});
+function transact<T>(db: IDBDatabase, work: (tx:IDBTransaction) => Promise<T>): Promise<T> {
+  const tx = db.transaction(["state","receipts"],"readwrite");
+  const complete = new Promise<void>((resolve,reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Guest count transaction aborted"));
+  });
+  const result = work(tx).catch(error => {
+    try { tx.abort(); } catch {}
+    throw error;
+  });
+  return Promise.all([complete,result]).then(([,value]) => value);
+}
+export function createGuestOutbox({
+  dbFactory, ranges, uuid, dbName = DB,
+}: {dbFactory:IDBFactory;ranges:typeof IDBKeyRange;uuid:()=>string;dbName?:string}) {
+  let open: Promise<IDBDatabase> | undefined;
+  function storage() {
+    if (!open) {
+      const q = dbFactory.open(dbName,1);
+      q.onupgradeneeded = () => {
+        q.result.createObjectStore("state");
+        q.result.createObjectStore("receipts",{keyPath:"seq"}).createIndex("id","id",{unique:true});
+      };
+      open = waitFor(q).then(db=>{
+        db.onversionchange = () => { db.close(); open=undefined; };
+        return db;
+      }).catch(error => { open=undefined; throw error; });
+    }
+    return open;
+  }
+  return {
+    async append(receipts: Receipt[]) {
+      if (!receipts.length) return;
+      return transact(await storage(),async tx=>{
+        const meta=tx.objectStore("state"), rows=tx.objectStore("receipts");
+        const state:State = await waitFor(meta.get("current")) ??
+          {producer:uuid(),last:0,ack:0,due:0,failures:0,leaseUntil:0};
+        for (const receipt of receipts) {
+          if (await waitFor(rows.index("id").getKey(receipt.id)) !== undefined) continue;
+          if (state.last >= maxSeq) throw new Error("Guest receipt capacity reached");
+          if (state.last===state.ack) state.due=receipt.time+60_000;
+          await waitFor(rows.add({...receipt,seq:++state.last}));
+        }
+        await waitFor(meta.put(state,"current"));
+      });
+    },
+    async claim(now: number, owner:string, closing:boolean): Promise<Packet|null> {
+      return transact(await storage(),async tx=>{
+        const meta=tx.objectStore("state"), rows=tx.objectStore("receipts");
+        const state:State|undefined=await waitFor(meta.get("current"));
+        if (!state || state.halted || state.last===state.ack || state.leaseUntil>now ||
+          (state.due>now && (!closing || state.failures>0))) return null;
+        const picked:Stored[] = await waitFor(rows.getAll(ranges.lowerBound(state.ack+1),30));
+        if (!picked.length || picked.some((row,i)=>row.seq!==state.ack+i+1))
+          throw new Error("Missing guest receipt prefix; retaining current progress");
+        state.owner=owner;
+        state.leaseUntil=now+20_000;
+        await waitFor(meta.put(state,"current"));
+        return {state,rows:picked};
+      });
+    },
+    async settle(packet:Packet, answer:Answer|null, now:number, jitter:number) {
+      return transact(await storage(), async tx=>{
+        const meta=tx.objectStore("state"), rows=tx.objectStore("receipts");
+        const state:State|undefined=await waitFor(meta.get("current"));
+        if (!state || state.owner!==packet.state.owner) return null;
+        state.leaseUntil=0;
+        delete state.owner;
+        const limit=packet.rows.at(-1)!.seq;
+        const ack=answer?.accepted_through;
+        const retryAfter=typeof answer?.retry_after_seconds==="number" && Number.isFinite(answer.retry_after_seconds)
+          ? 1000*Math.min(3600,Math.max(0,answer.retry_after_seconds)) : 0;
+        if (answer?.status==="invalid" && typeof answer.reason==="string" &&
+          ["invalid_input","slot_conflict","receipt_conflict","receipt_conflict_or_day_before_rollout"].includes(answer.reason)) {
+          // A rejected slot cannot simply be skipped in a contiguous stream.
+          state.halted=answer.reason;
+        } else if (answer?.status==="accepted" && typeof ack==="number" && Number.isSafeInteger(ack) &&
+          ack > state.ack && ack <= limit) {
+          state.ack=ack;
+          state.failures=ack<limit ? 1 : 0;
+          const next:Stored|undefined=await waitFor(rows.get(ack+1));
+          state.due=ack<limit ? now+Math.max(60_000,retryAfter) :
+            Math.max(next ? next.time+60_000 : 0,now+60_000);
+        } else {
+          state.failures=Math.min(10,state.failures+1);
+          state.due=now+Math.max(retryAfter, Math.min(900_000, 15_000*2**state.failures)*(0.75+jitter*0.5),
+            answer?.status==="disabled" ? 300_000 : 0);
+        }
+        // Retain acknowledged UUIDs to prevent delayed import of a second tab's journal.
+        await waitFor(meta.put(state,"current"));
+        return state.halted ?? null;
+      });
+    },
+  };
+}
+
+export function createGuestCounter({
+  win, send, enabled,
+}: {win:Window & typeof globalThis;send:(wire:Wire)=>Promise<Answer>;enabled:boolean}) {
+  const memory = new Map<string,Receipt>();
+  let outbox: ReturnType<typeof createGuestOutbox> | undefined;
+  let initialized=enabled;
+  let task:Promise<void>|undefined;
+  let retryAt=0;
+  let closeRequested=false;
+  let queued=false;
+  const report = (code:string) => win.dispatchEvent(new CustomEvent("tsunawataru-count-warning",{detail:{code}}));
+  function recover() {
+    const pending=new Map(memory);
+    try {
+      if(win.localStorage.getItem(USED)==="1") initialized=true;
+      for(let i=0;i<win.localStorage.length;i++) {
+        const k=win.localStorage.key(i);
+        if(!k?.startsWith(JOURNAL)) continue;
+        initialized=true;
+        const value=win.localStorage.getItem(k);
+        const receipt=validReceipt(k.slice(JOURNAL.length),value?.trim()?Number(value):NaN);
+        if(receipt) pending.set(receipt.id,receipt);
+        else report("invalid_journal_retained");
+      }
+    } catch { report("storage_read_failed"); }
+    return [...pending.values()].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
+  }
+  function flush(closing=false) {
+    closeRequested ||= closing;
+    if(task) { queued=true; return task; }
+    if(Date.now()<retryAt) return;
+    const ingress=recover();
+    if(!initialized && !ingress.length) { closeRequested=false; return; }
+    initialized=true;
+    task=(async()=>{
+      outbox ??= createGuestOutbox({dbFactory:win.indexedDB,ranges:win.IDBKeyRange,uuid:()=>win.crypto.randomUUID()});
+      await outbox.append(ingress);
+      // Establish rollback discovery before removing the only localStorage copy.
+      try {
+        win.localStorage.setItem(USED,"1");
+        for(const entry of ingress) win.localStorage.removeItem(JOURNAL+entry.id);
+      } catch { report("journal_cleanup_deferred"); }
+      for(const entry of ingress) memory.delete(entry.id);
+      if(win.navigator.onLine===false) return;
+      const closingNow=closeRequested;
+      closeRequested=false;
+      const packet=await outbox.claim(Date.now(),win.crypto.randomUUID(),closingNow);
+      if(!packet) return;
+      let answer:Answer|null=null;
+      try {
+        answer=await send({p_producer_id:packet.state.producer,p_from:packet.rows[0].seq,
+          p_play_ids:packet.rows.map(r=>r.id),p_play_days:packet.rows.map(r=>r.day)});
+      } catch { /* Keep the same prefix for a retry of an ambiguous outcome. */ }
+      const halted=await outbox.settle(packet,answer,Date.now(),Math.random());
+      if(halted) report("guest_receipt_stream_halted");
+    })().catch(()=>{
+      retryAt=Date.now()+15_000;
+      report("guest_outbox_deferred");
+    }).finally(()=>{
+      task=undefined;
+      if(queued) { queued=false; void flush(); }
+      else closeRequested=false;
+    });
+    return task;
+  }
+  function record(id:string,time:number) {
+    const entry=validReceipt(id,time);
+    if(!entry) {report("invalid_start");return;}
+    initialized=true;
+    memory.set(id,entry);
+    try {
+      if(win.localStorage.getItem(JOURNAL+id)===null) win.localStorage.setItem(JOURNAL+id,String(time));
+      win.localStorage.setItem(USED,"1");
+    } catch { report("storage_write_failed"); }
+    void flush();
+  }
+  return {record,flush};
+}
