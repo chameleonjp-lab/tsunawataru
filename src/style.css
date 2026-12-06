@@ -901,3 +901,14 @@ body.blackout #game .meter, body.blackout #ride-notice { visibility: hidden; }
   content: "🏆"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   font-size: 36px; opacity: .14; line-height: 1; pointer-events: none;
 }
+
+.result-share-options {
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid #4e6c6066;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.result-share-options .action { display: inline-flex; align-items: center; margin-top: 6px; }
+#result-share-status { margin: 0 0 8px; font-size: 12px; }
