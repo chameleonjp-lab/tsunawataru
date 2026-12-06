@@ -1,4 +1,5 @@
 import "./style.css";
+import { createResultShare } from "./result-image";
 import { Clock, STEP, fallDuration, direction, step, newRun, startingLean, flockGather, flockReveal, type Run } from "./physics";
 import { languages, resolveLang, birdMessage, fallComments, type Lang } from "./i18n";
 import { riderSpeech } from "./speech";
@@ -134,7 +135,14 @@ function openPost(cm?: number) {
   window.open(shareURL(lang, text(1), cm), "_blank", "noopener,noreferrer");
 }
 el("home-post").onclick = () => openPost();
-el("result-post").onclick = () => openPost(state.scoreCm);
+const resultShare = createResultShare({
+  share: el("result-post"),
+  options: el("result-share-options"),
+  label: el("result-share-label"),
+  save: el("result-share-save"),
+  intent: el("result-share-intent"),
+  status: el("result-share-status"),
+});
 el("ranking").onclick = openRanking;
 el("result-ranking").onclick = openRanking;
 
@@ -175,7 +183,15 @@ function paintText() {
     el("fall-comment").textContent = fallComments[lang][state.brakeTimedOut ? 1 : 0];
     result.style.setProperty("--score-length", String(distance.length));
     el("best-distance").textContent = formatDistance(best, lang);
-    el("earned").textContent = earnedTitle(state.scoreCm, lang);
+    const title = earnedTitle(state.scoreCm, lang);
+    el("earned").textContent = title;
+    resultShare.prepare({
+      lang, game: text(1), title, distance, distanceLabel: text(5),
+      bestLabel: text(4), best: formatDistance(best, lang), record: newBest,
+      comment: fallComments[lang][state.brakeTimedOut ? 1 : 0],
+      view: view.image, viewLabel: ui[view.label],
+      tier: resultAt(state.scoreCm).tier, intent: shareURL(lang, text(1), state.scoreCm),
+    });
   }
   document
     .querySelectorAll<HTMLElement>("[data-t]")
@@ -199,6 +215,7 @@ select.addEventListener("change", () => {
 });
 function changeScreen(next: typeof screen) {
   screen = next;
+  if (next !== "result") resultShare.clear();
   birds.clear();
   lesson.hide();
   speak();
