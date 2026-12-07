@@ -5,7 +5,7 @@ const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const maxSeq = 2147483647;
 type Receipt = { id: string; time: number; day: string };
 type Stored = Receipt & { seq: number };
-type State = {producer: string; last: number; ack: number; due: number; failures: number; leaseUntil: number; owner?:string; halted?:string};
+type State = {producer: string; last: number; ack: number; due: number; failures: number; leaseUntil: number; lastAcceptedAt?: number; owner?:string; halted?:string};
 type Packet = {state: State; rows: Stored[]};
 type Wire = {p_producer_id:string;p_from:number;p_play_ids:string[];p_play_days:string[]};
 type Answer = {status?:unknown;accepted_through?:unknown;retry_after_seconds?:unknown;reason?:unknown};
@@ -68,8 +68,13 @@ export function createGuestOutbox({
       return transact(await storage(),async tx=>{
         const meta=tx.objectStore("state"), rows=tx.objectStore("receipts");
         const state:State|undefined=await waitFor(meta.get("current"));
-        if (!state || state.halted || state.last===state.ack || state.leaseUntil>now ||
-          (state.due>now && (!closing || state.failures>0))) return null;
+        if (!state || state.halted || state.last===state.ack || state.leaseUntil>now) return null;
+        // A successful send starts a shared cooldown, including when another tab closes.
+        // Old acknowledged state without a timestamp still keeps its existing due.
+        if (state.lastAcceptedAt!==undefined && now<state.lastAcceptedAt+60_000) return null;
+        const closeMayAdvance=!state.failures &&
+          (state.lastAcceptedAt!==undefined || state.ack===0);
+        if (state.due>now && (!closing || !closeMayAdvance)) return null;
         const picked:Stored[] = await waitFor(rows.getAll(ranges.lowerBound(state.ack+1),30));
         if (!picked.length || picked.some((row,i)=>row.seq!==state.ack+i+1))
           throw new Error("Missing guest receipt prefix; retaining current progress");
@@ -97,6 +102,7 @@ export function createGuestOutbox({
         } else if (answer?.status==="accepted" && typeof ack==="number" && Number.isSafeInteger(ack) &&
           ack > state.ack && ack <= limit) {
           state.ack=ack;
+          state.lastAcceptedAt=now;
           state.failures=ack<limit ? 1 : 0;
           const next:Stored|undefined=await waitFor(rows.get(ack+1));
           state.due=ack<limit ? now+Math.max(60_000,retryAfter) :
