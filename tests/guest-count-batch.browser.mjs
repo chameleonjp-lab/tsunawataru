@@ -95,6 +95,13 @@ try {
  assert.equal(await claim(lateTab,t+60_001,'almost-due',true),null);
  const afterCooldown=await claim(lateTab,t+60_002,'after-cooldown',true);
  assert.deepEqual(afterCooldown.rows.map(row=>row.id),[id(230)]);
+ await settle(lateTab,afterCooldown,{status:'accepted',accepted_through:31},t+60_003);
+ await app(earlyTab,id(231),t-1000); // Old tab restored a valid receipt after the queue emptied.
+ assert.equal(await claim(earlyTab,t+60_004,'foreground-old-receipt'),null);
+ assert.equal(await claim(lateTab,t+60_005,'closing-old-receipt',true),null);
+ const delayed=await claim(earlyTab,t+120_003,'old-receipt-after-cooldown');
+ assert.equal(delayed.rows[0].id,id(231));
+ assert.equal(delayed.rows[0].time,t-1000);
 
  const legacy=await a.evaluate(old=>{
   const p=rank.begin(''); localStorage.setItem('tsunawataru.v1.queue.'+old+'.start',JSON.stringify(

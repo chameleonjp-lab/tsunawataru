@@ -71,8 +71,9 @@ export function createGuestOutbox({
         if (!state || state.halted || state.last===state.ack || state.leaseUntil>now) return null;
         // A successful send starts a shared cooldown, including when another tab closes.
         // Old acknowledged state without a timestamp still keeps its existing due.
+        if (state.lastAcceptedAt!==undefined && now<state.lastAcceptedAt+60_000) return null;
         const closeMayAdvance=!state.failures &&
-          (state.lastAcceptedAt===undefined ? state.ack===0 : now>=state.lastAcceptedAt+60_000);
+          (state.lastAcceptedAt!==undefined || state.ack===0);
         if (state.due>now && (!closing || !closeMayAdvance)) return null;
         const picked:Stored[] = await waitFor(rows.getAll(ranges.lowerBound(state.ack+1),30));
         if (!picked.length || picked.some((row,i)=>row.seq!==state.ack+i+1))
