@@ -38,7 +38,8 @@ await ctx.route('**/*',async route=>{
  import {createGuestOutbox} from '/guest.js';
  import {createRanking} from '/${url.searchParams.has('enabled')?'enabled':'disabled'}.js';
  window.state = []; window.rank = createRanking((...args)=>state.push(args));
- window.outbox = createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName:'isolated-outbox-model'});
+ window.makeOutbox = dbName => createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName});
+ window.outbox = makeOutbox('isolated-outbox-model');
  </script>`});
 });
 await ctx.addInitScript(t=>{ Date.now=()=>window.testNow??t; },t);
@@ -83,6 +84,17 @@ try {
  assert.equal(await settle(restored,expired,{status:'invalid',reason:'slot_conflict'},muchLater+91_003),'slot_conflict');
  assert.equal(await claim(restored,muchLater+1_000_000,'halted-records-held',true),null);
 
+
+ const [earlyTab, lateTab]=await Promise.all([tab(),tab()]);
+ await Promise.all([earlyTab,lateTab].map(p=>p.evaluate(()=>window.outbox=window.makeOutbox('isolated-close-rate'))));
+ for(let i=200;i<231;i++) await app(earlyTab,id(i),t);
+ const firstClose=await claim(earlyTab,t+1,'first-close',true);
+ assert.equal(firstClose.rows.length,30);
+ await settle(earlyTab,firstClose,{status:'accepted',accepted_through:30},t+2);
+ assert.equal(await claim(lateTab,t+3,'second-close',true),null);
+ assert.equal(await claim(lateTab,t+60_001,'almost-due',true),null);
+ const afterCooldown=await claim(lateTab,t+60_002,'after-cooldown',true);
+ assert.deepEqual(afterCooldown.rows.map(row=>row.id),[id(230)]);
 
  const legacy=await a.evaluate(old=>{
   const p=rank.begin(''); localStorage.setItem('tsunawataru.v1.queue.'+old+'.start',JSON.stringify(
