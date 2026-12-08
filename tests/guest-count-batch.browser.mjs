@@ -38,7 +38,7 @@ await ctx.route('**/*',async route=>{
  import {createGuestOutbox} from '/guest.js';
  import {createRanking} from '/${url.searchParams.has('enabled')?'enabled':'disabled'}.js';
  window.state = []; window.rank = createRanking((...args)=>state.push(args));
- window.makeOutbox = dbName => createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName});
+ window.makeOutbox = dbName => createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName,diagnosticsEnabled:dbName==='rotate-compat'});
  window.outbox = makeOutbox('isolated-outbox-model');
  </script>`});
 });
@@ -49,6 +49,45 @@ const claim=(p,now,key,close=false)=>p.evaluate(args=>outbox.claim(...args),[now
 const settle=(p,packet,result,now)=>p.evaluate(args=>outbox.settle(...args),[packet,result,now,.5]);
 const until=async fn=>{for(let i=0;i<230;i++){if(await fn())return;await new Promise(r=>setTimeout(r,30));}assert.fail('timed out');};
 try {
+ const [p,q]=await Promise.all([tab(),tab()]);
+ await p.evaluate(()=>new Promise((resolve,reject)=>{
+  const k=indexedDB.open('rotate-compat',1);
+  k.onupgradeneeded=()=>{k.result.createObjectStore('state');
+    k.result.createObjectStore('receipts',{keyPath:'seq'}).createIndex('id','id',{unique:true});};
+  k.onsuccess=()=>{k.result.close();resolve();};k.onerror=()=>reject(k.error);
+ }));
+ for(const page of [p,q]) await page.evaluate(()=>{window.outbox=makeOutbox('rotate-compat')});
+ for(let n=71;n<=73;n++) await app(p,id(n),t + (n===72?-86400000:0));
+ const packet=await claim(p,t+65000,'old');
+ await settle(p,packet,{status:'invalid',reason:'receipt_conflict_or_day_before_rollout',rejection_kind:'day_before_rollout',accepted_through:0,rejected_slot:2},t+66000);
+ const prefix=await claim(q,t+126001,'prefix');
+ assert.deepEqual(prefix.rows.map(r=>r.id),[id(71)]);
+ await settle(q,prefix,{status:'accepted',accepted_through:1},t+127000);
+ const reject=await claim(p,t+187001,'reject');
+ await settle(p,reject,{status:'invalid',reason:'receipt_conflict_or_day_before_rollout',rejection_kind:'day_before_rollout',accepted_through:1,rejected_slot:2},t+188000);
+ await q.reload();await q.waitForFunction(()=>window.makeOutbox);
+ await q.evaluate(()=>{window.outbox=makeOutbox('rotate-compat')});
+ assert.equal(await claim(q,t+247999,'close',true),null);
+ const both=await Promise.all([claim(p,t+248001,'a'),claim(q,t+248001,'b')]);
+ assert.equal(both.filter(Boolean).length,1);
+ const suffix=both.find(Boolean);
+ assert.notEqual(suffix.state.producer,packet.state.producer);
+ assert.equal(suffix.rows[0].seq-suffix.state.slotBase,1);
+ assert.deepEqual(suffix.rows.map(r=>r.id),[id(73)]);
+ assert.equal(await settle(p,reject,{status:'accepted',accepted_through:2},t+248002),null);
+ await settle(q,suffix,{status:'accepted',accepted_through:1},t+248003);
+ await app(q,id(72),t-86400000);
+ assert.equal(await claim(q,t+400000,'done'),null);
+ const oldVersion=await q.evaluate(()=>new Promise(resolve=>{
+  const k=indexedDB.open('rotate-compat',1);k.onerror=()=>resolve(k.error.name);k.onsuccess=()=>{k.result.close();resolve('unexpected')};
+ }));
+ assert.equal(oldVersion,'VersionError');
+ const held=await q.evaluate(()=>new Promise(resolve=>{const k=indexedDB.open('rotate-compat',2);k.onsuccess=()=>{
+   const x=k.result.transaction('state').objectStore('state').get('held:2');
+   x.onsuccess=()=>{k.result.close();resolve(x.result)};
+ };}));
+ assert.equal(held.id,id(72));assert.equal(held.day,new Date(t-86400000+9*3600000).toISOString().slice(0,10));
+ console.log('Candidate browser: v1 upgrade, held original, suffix slot 1, stale response, reload and lease passed');
  const [a,b]=await Promise.all([tab(),tab()]);
  await Promise.all([app(a,id(1)),app(b,id(1)),app(b,id(2),t+2000)]);
  assert.equal(await claim(b,t+59_999,'pre'),null);
@@ -138,3 +177,4 @@ try {
  assert.ok(!observed.some(x=>[guest1.id,guest2.id].includes(x.data.p_play_id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
 }finally{await browser.close();}
+
