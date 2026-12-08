@@ -5,10 +5,10 @@ const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const maxSeq = 2147483647;
 type Receipt = { id: string; time: number; day: string };
 type Stored = Receipt & { seq: number };
-type State = {producer: string; last: number; ack: number; due: number; failures: number; leaseUntil: number; lastAcceptedAt?: number; owner?:string; halted?:string};
+type State = {producer: string; last: number; ack: number; due: number; failures: number; leaseUntil: number; lastAcceptedAt?: number; owner?:string; slotBase?:number; retryPrefixThrough?:number; halted?:string};
 type Packet = {state: State; rows: Stored[]};
 type Wire = {p_producer_id:string;p_from:number;p_play_ids:string[];p_play_days:string[]};
-type Answer = {status?:unknown;accepted_through?:unknown;retry_after_seconds?:unknown;reason?:unknown};
+type Answer = {status?:unknown;accepted_through?:unknown;retry_after_seconds?:unknown;reason?:unknown;rejection_kind?:unknown;rejected_slot?:unknown};
 
 function validReceipt(id: string, time: number): Receipt | null {
   if (!uuidV4.test(id) || !Number.isSafeInteger(time) || time < 0 || time > 253402214399999) return null;
@@ -31,13 +31,29 @@ function transact<T>(db: IDBDatabase, work: (tx:IDBTransaction) => Promise<T>): 
   return Promise.all([complete,result]).then(([,value]) => value);
 }
 export function createGuestOutbox({
-  dbFactory, ranges, uuid, dbName = DB,
-}: {dbFactory:IDBFactory;ranges:typeof IDBKeyRange;uuid:()=>string;dbName?:string}) {
+  dbFactory, ranges, uuid, dbName = DB, diagnosticsEnabled = false,
+}: {dbFactory:IDBFactory;ranges:typeof IDBKeyRange;uuid:()=>string;dbName?:string;diagnosticsEnabled?:boolean}) {
   let open: Promise<IDBDatabase> | undefined;
   function storage() {
     if (!open) {
-      const q = dbFactory.open(dbName,1);
-      q.onupgradeneeded = () => {
+      const q = dbFactory.open(dbName,diagnosticsEnabled ? 2 : 1);
+      q.onupgradeneeded = (event) => {
+        if (event.oldVersion === 1) {
+          const meta=q.transaction!.objectStore("state");
+          const req=meta.get("current");
+          req.onsuccess=()=>{
+            const current:State|undefined=req.result;
+            // Recheck the same intact prefix once with the new diagnostic contract.
+            // Do not clear hard conflicts or make assumptions about a committed receipt.
+            if(current?.halted==="receipt_conflict_or_day_before_rollout") {
+              delete current.halted;
+              current.failures=Math.max(current.failures,1);
+              meta.put(current,"current");
+            }
+          };
+          return;
+        }
+        if (event.oldVersion !== 0) return;
         q.result.createObjectStore("state");
         q.result.createObjectStore("receipts",{keyPath:"seq"}).createIndex("id","id",{unique:true});
       };
@@ -75,7 +91,9 @@ export function createGuestOutbox({
         const closeMayAdvance=!state.failures &&
           (state.lastAcceptedAt!==undefined || state.ack===0);
         if (state.due>now && (!closing || !closeMayAdvance)) return null;
-        const picked:Stored[] = await waitFor(rows.getAll(ranges.lowerBound(state.ack+1),30));
+        const prefix = state.retryPrefixThrough;
+        const range = prefix === undefined ? ranges.lowerBound(state.ack+1) : ranges.bound(state.ack+1,prefix);
+        const picked:Stored[] = await waitFor(rows.getAll(range,30));
         if (!picked.length || picked.some((row,i)=>row.seq!==state.ack+i+1))
           throw new Error("Missing guest receipt prefix; retaining current progress");
         state.owner=owner;
@@ -88,20 +106,42 @@ export function createGuestOutbox({
       return transact(await storage(), async tx=>{
         const meta=tx.objectStore("state"), rows=tx.objectStore("receipts");
         const state:State|undefined=await waitFor(meta.get("current"));
-        if (!state || state.owner!==packet.state.owner) return null;
+        if (!state || state.owner!==packet.state.owner || state.producer!==packet.state.producer) return null;
         state.leaseUntil=0;
         delete state.owner;
         const limit=packet.rows.at(-1)!.seq;
-        const ack=answer?.accepted_through;
+        const base=state.slotBase ?? 0;
+        const ack=typeof answer?.accepted_through==="number" && Number.isSafeInteger(answer.accepted_through) && answer.accepted_through >= 0 ? answer.accepted_through+base : undefined;
         const retryAfter=typeof answer?.retry_after_seconds==="number" && Number.isFinite(answer.retry_after_seconds)
           ? 1000*Math.min(3600,Math.max(0,answer.retry_after_seconds)) : 0;
-        if (answer?.status==="invalid" && typeof answer.reason==="string" &&
+        const rejected=typeof answer?.rejected_slot==="number" && Number.isSafeInteger(answer.rejected_slot) && answer.rejected_slot >= 0 ? answer.rejected_slot+base : undefined;
+        if (diagnosticsEnabled && answer?.status==="invalid" && answer.reason==="receipt_conflict_or_day_before_rollout" && answer.rejection_kind==="day_before_rollout" &&
+          ack===state.ack && rejected===state.ack+1 && packet.rows[0]?.seq===rejected) {
+          await waitFor(meta.put({...packet.rows[0],producer:state.producer,reason:answer.rejection_kind},`held:${rejected}`));
+          state.slotBase=rejected;
+          state.ack=rejected;
+          state.producer=uuid();
+          state.failures=1;
+          state.due=now+Math.max(60_000,retryAfter);
+          delete state.retryPrefixThrough;
+          await waitFor(meta.put(state,"current"));
+          return null;
+        }
+        if (diagnosticsEnabled && answer?.status==="invalid" && answer.reason==="receipt_conflict_or_day_before_rollout" && answer.rejection_kind==="day_before_rollout" &&
+          typeof rejected==="number" && Number.isSafeInteger(rejected) && rejected > state.ack+1 && rejected <= limit &&
+          typeof ack==="number" && Number.isSafeInteger(ack) && ack >= state.ack && ack < rejected) {
+          // Do not advance from an invalid response. Ask again for the original valid prefix.
+          state.retryPrefixThrough=rejected-1;
+          state.failures=1;
+          state.due=now+Math.max(60_000,retryAfter);
+        } else if (answer?.status==="invalid" && typeof answer.reason==="string" &&
           ["invalid_input","slot_conflict","receipt_conflict","receipt_conflict_or_day_before_rollout"].includes(answer.reason)) {
           // A rejected slot cannot simply be skipped in a contiguous stream.
           state.halted=answer.reason;
         } else if (answer?.status==="accepted" && typeof ack==="number" && Number.isSafeInteger(ack) &&
           ack > state.ack && ack <= limit) {
           state.ack=ack;
+          if (state.retryPrefixThrough===ack) delete state.retryPrefixThrough;
           state.lastAcceptedAt=now;
           state.failures=ack<limit ? 1 : 0;
           const next:Stored|undefined=await waitFor(rows.get(ack+1));
@@ -121,8 +161,8 @@ export function createGuestOutbox({
 }
 
 export function createGuestCounter({
-  win, send, enabled,
-}: {win:Window & typeof globalThis;send:(wire:Wire)=>Promise<Answer>;enabled:boolean}) {
+  win, send, enabled, diagnosticsEnabled = false,
+}: {win:Window & typeof globalThis;send:(wire:Wire)=>Promise<Answer>;enabled:boolean;diagnosticsEnabled?:boolean}) {
   const memory = new Map<string,Receipt>();
   let outbox: ReturnType<typeof createGuestOutbox> | undefined;
   let initialized=enabled;
@@ -155,7 +195,7 @@ export function createGuestCounter({
     if(!initialized && !ingress.length) { closeRequested=false; return; }
     initialized=true;
     task=(async()=>{
-      outbox ??= createGuestOutbox({dbFactory:win.indexedDB,ranges:win.IDBKeyRange,uuid:()=>win.crypto.randomUUID()});
+      outbox ??= createGuestOutbox({dbFactory:win.indexedDB,ranges:win.IDBKeyRange,uuid:()=>win.crypto.randomUUID(),diagnosticsEnabled});
       await outbox.append(ingress);
       // Establish rollback discovery before removing the only localStorage copy.
       try {
@@ -170,7 +210,7 @@ export function createGuestCounter({
       if(!packet) return;
       let answer:Answer|null=null;
       try {
-        answer=await send({p_producer_id:packet.state.producer,p_from:packet.rows[0].seq,
+        answer=await send({p_producer_id:packet.state.producer,p_from:packet.rows[0].seq-(packet.state.slotBase??0),
           p_play_ids:packet.rows.map(r=>r.id),p_play_days:packet.rows.map(r=>r.day)});
       } catch { /* Keep the same prefix for a retry of an ambiguous outcome. */ }
       const halted=await outbox.settle(packet,answer,Date.now(),Math.random());
