@@ -161,8 +161,8 @@ export function createGuestOutbox({
 }
 
 export function createGuestCounter({
-  win, send, enabled,
-}: {win:Window & typeof globalThis;send:(wire:Wire)=>Promise<Answer>;enabled:boolean}) {
+  win, send, enabled, diagnosticsEnabled = false,
+}: {win:Window & typeof globalThis;send:(wire:Wire)=>Promise<Answer>;enabled:boolean;diagnosticsEnabled?:boolean}) {
   const memory = new Map<string,Receipt>();
   let outbox: ReturnType<typeof createGuestOutbox> | undefined;
   let initialized=enabled;
@@ -195,7 +195,7 @@ export function createGuestCounter({
     if(!initialized && !ingress.length) { closeRequested=false; return; }
     initialized=true;
     task=(async()=>{
-      outbox ??= createGuestOutbox({dbFactory:win.indexedDB,ranges:win.IDBKeyRange,uuid:()=>win.crypto.randomUUID()});
+      outbox ??= createGuestOutbox({dbFactory:win.indexedDB,ranges:win.IDBKeyRange,uuid:()=>win.crypto.randomUUID(),diagnosticsEnabled});
       await outbox.append(ingress);
       // Establish rollback discovery before removing the only localStorage copy.
       try {
@@ -238,4 +238,3 @@ export function createGuestCounter({
   }
   return {record,flush};
 }
-

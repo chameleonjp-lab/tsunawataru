@@ -38,7 +38,7 @@ await ctx.route('**/*',async route=>{
  import {createGuestOutbox} from '/guest.js';
  import {createRanking} from '/${url.searchParams.has('enabled')?'enabled':'disabled'}.js';
  window.state = []; window.rank = createRanking((...args)=>state.push(args));
- window.makeOutbox = dbName => createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName,diagnosticsEnabled:dbName==='rotate-compat'});
+ window.makeOutbox = dbName => createGuestOutbox({dbFactory:indexedDB,ranges:IDBKeyRange,uuid:()=>crypto.randomUUID(),dbName,diagnosticsEnabled:dbName.startsWith('rotate-')});
  window.outbox = makeOutbox('isolated-outbox-model');
  </script>`});
 });
@@ -59,6 +59,7 @@ try {
  for(const page of [p,q]) await page.evaluate(()=>{window.outbox=makeOutbox('rotate-compat')});
  for(let n=71;n<=73;n++) await app(p,id(n),t + (n===72?-86400000:0));
  const packet=await claim(p,t+65000,'old');
+ assert.deepEqual(packet.rows.map(r=>r.id),[id(71),id(72),id(73)]);
  await settle(p,packet,{status:'invalid',reason:'receipt_conflict_or_day_before_rollout',rejection_kind:'day_before_rollout',accepted_through:0,rejected_slot:2},t+66000);
  const prefix=await claim(q,t+126001,'prefix');
  assert.deepEqual(prefix.rows.map(r=>r.id),[id(71)]);
@@ -87,6 +88,28 @@ try {
    x.onsuccess=()=>{k.result.close();resolve(x.result)};
  };}));
  assert.equal(held.id,id(72));assert.equal(held.day,new Date(t-86400000+9*3600000).toISOString().slice(0,10));
+ // Seed a real v1 rejection for both the legacy ambiguous reason and a hard conflict.
+ for (const [db, reason] of [['rotate-halted','receipt_conflict_or_day_before_rollout'],['rotate-conflict','slot_conflict']]) {
+  await p.evaluate(({db,reason,receipt,at})=>new Promise((resolve,reject)=>{
+   const k=indexedDB.open(db,1);
+   k.onupgradeneeded=()=>{
+    const state=k.result.createObjectStore('state');
+    const receipts=k.result.createObjectStore('receipts',{keyPath:'seq'});
+    receipts.createIndex('id','id',{unique:true});
+    state.add({producer:crypto.randomUUID(),last:1,ack:0,due:at+60000,failures:0,leaseUntil:0,halted:reason},'current');
+    receipts.add(receipt);
+   };
+   k.onsuccess=()=>{k.result.close();resolve();};k.onerror=()=>reject(k.error);
+  }),{db,reason,receipt:{id:id(76),time:t,day:'2026-12-06',seq:1},at:t});
+  await p.evaluate(name=>{window.outbox=makeOutbox(name)},db);
+  assert.equal(await claim(p,t+59999,'no-early-close',true),null);
+  const upgraded=await claim(p,t+60000,'new');
+  if (reason==='slot_conflict') { assert.equal(upgraded,null); continue; }
+  assert.deepEqual(upgraded.rows,[{id:id(76),time:t,day:'2026-12-06',seq:1}]);
+  // An incomplete reply from the old endpoint must never mark a receipt held or counted.
+  assert.equal(await settle(p,upgraded,{status:'invalid',reason},t+60001),reason);
+  assert.equal(await claim(p,t+300000,'stopped'),null);
+ }
  console.log('Candidate browser: v1 upgrade, held original, suffix slot 1, stale response, reload and lease passed');
  const [a,b]=await Promise.all([tab(),tab()]);
  await Promise.all([app(a,id(1)),app(b,id(1)),app(b,id(2),t+2000)]);
@@ -177,4 +200,3 @@ try {
  assert.ok(!observed.some(x=>[guest1.id,guest2.id].includes(x.data.p_play_id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
 }finally{await browser.close();}
-
