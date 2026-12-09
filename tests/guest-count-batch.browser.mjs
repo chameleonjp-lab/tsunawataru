@@ -29,7 +29,8 @@ await ctx.route('**/*',async route=>{
  if(url.origin!==fake) return route.abort('blockedbyclient');
  const rank=ranking.replace('from "./progress"','from "/progress.js"').replace('from "./guest-count-batch"','from "/guest.js"');
  const bodies={
-  '/enabled.js':stripTypeScriptTypes(rank.replace('const guestBatchEnabled = false','const guestBatchEnabled = true')),
+  '/enabled.js':stripTypeScriptTypes(rank.replace('const guestBatchEnabled = false','const guestBatchEnabled = true')
+    .replace('enabled: guestBatchEnabled, send:','enabled: guestBatchEnabled, diagnosticsEnabled:true, send:')),
   '/disabled.js':stripTypeScriptTypes(rank),'/guest.js':stripTypeScriptTypes(src),
   '/progress.js':`export const gameURL=location.origin+location.pathname`,
  };
@@ -198,5 +199,23 @@ try {
  assert.deepEqual(recovered.p_play_ids,[guest1.id,guest2.id]);
  assert.deepEqual(recovered.p_play_days,['2026-12-06','2026-12-07']);
  assert.ok(!observed.some(x=>[guest1.id,guest2.id].includes(x.data.p_play_id)));
+
+ assert.equal(await reopened.evaluate(async()=> (await indexedDB.databases()).find(x=>x.name==='tsunawataru-guest-start-v2')?.version),2);
+ const accepted=()=>reopened.evaluate(()=>new Promise((resolve,reject)=>{
+   const q=indexedDB.open('tsunawataru-guest-start-v2');
+   q.onerror=()=>reject(q.error);
+   q.onsuccess=()=>{
+     const db=q.result, request=db.transaction('state').objectStore('state').get('current');
+     request.onerror=()=>{db.close();reject(request.error);};
+     request.onsuccess=()=>{const state=request.result;db.close();resolve(state?.ack===2&&state?.last===2);};
+   };
+ }));
+ await until(accepted);
+ const batchCount=observed.filter(x=>x.method.endsWith('_batch_v1')).length;
+ await reopened.evaluate(t=>{window.testNow=t+245_000;window.dispatchEvent(new Event('online'))},t);
+ const newOff=await reopened.evaluate(()=>rank.begin(''));
+ await until(()=>observed.some(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===newOff.id));
+ assert.equal(observed.filter(x=>x.method.endsWith('_batch_v1')).length,batchCount);
+ assert.ok(!observed.some(x=>x.method.endsWith('_batch_v1')&&x.data.p_play_ids.includes(newOff.id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
 }finally{await browser.close();}
