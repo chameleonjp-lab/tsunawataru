@@ -36,7 +36,8 @@ export function createGuestOutbox({
   let open: Promise<IDBDatabase> | undefined;
   function storage() {
     if (!open) {
-      const q = dbFactory.open(dbName,diagnosticsEnabled ? 2 : 1);
+      // Keep a forward-compatible reader when new starts are disabled.
+      const q = diagnosticsEnabled ? dbFactory.open(dbName,2) : dbFactory.open(dbName);
       q.onupgradeneeded = (event) => {
         if (event.oldVersion === 1) {
           const meta=q.transaction!.objectStore("state");

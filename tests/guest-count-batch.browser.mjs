@@ -29,7 +29,8 @@ await ctx.route('**/*',async route=>{
  if(url.origin!==fake) return route.abort('blockedbyclient');
  const rank=ranking.replace('from "./progress"','from "/progress.js"').replace('from "./guest-count-batch"','from "/guest.js"');
  const bodies={
-  '/enabled.js':stripTypeScriptTypes(rank.replace('const guestBatchEnabled = false','const guestBatchEnabled = true')),
+  '/enabled.js':stripTypeScriptTypes(rank.replace('const guestBatchEnabled = false','const guestBatchEnabled = true')
+    .replace('enabled: guestBatchEnabled, send:','enabled: guestBatchEnabled, diagnosticsEnabled:true, send:')),
   '/disabled.js':stripTypeScriptTypes(rank),'/guest.js':stripTypeScriptTypes(src),
   '/progress.js':`export const gameURL=location.origin+location.pathname`,
  };
