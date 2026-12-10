@@ -221,30 +221,48 @@ try {
  assert.ok(!observed.some(x=>x.method.endsWith('_batch_v1')&&x.data.p_play_ids.includes(newOff.id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
 
- const compat=await ctx.newPage();
- await compat.addInitScript(()=>{
-   AbortSignal.timeout=undefined;
-   const nativeTimer=window.setTimeout;
-   window.deadlines=[];
-   window.setTimeout=(callback,ms,...args)=>{
-     if(ms===8000){ deadlines.push(ms);ms=150; }
-     return nativeTimer(callback,ms,...args);
-   };
- });
- await compat.goto(fake+'/?disabled');
- await compat.waitForFunction(()=>window.rank);
+ const openCompat=async()=>{
+   const page=await ctx.newPage();
+   await page.addInitScript(()=>{
+     AbortSignal.timeout=undefined;
+     const nativeTimer=window.setTimeout;
+     window.deadlines=[];
+     window.fired=0;
+     window.setTimeout=(callback,ms,...args)=>{
+       if(ms===8000){deadlines.push(ms);return nativeTimer(()=>{window.fired++;callback();},150);}
+       return nativeTimer(callback,ms,...args);
+     };
+   });
+   await page.goto(fake+'/?disabled');
+   await page.waitForFunction(()=>window.rank);
+   return page;
+ };
+ const compat=await openCompat();
  waitOnStart=true;
  const compatPlay=await compat.evaluate(()=>rank.begin(''));
- await until(()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===compatPlay.id).length===1);
+ const observeCompat=()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===compatPlay.id);
+ await until(()=>observeCompat().length===1);
+ await compat.waitForFunction(()=>window.fired===1);
  assert.deepEqual(await compat.evaluate(()=>deadlines),[8000]);
- await compat.waitForTimeout(200);
  assert.ok(await compat.evaluate(id=>localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id));
  await compat.close();
- const compatReopen=await tab();
- await compatReopen.evaluate(()=>rank.retry());
- await until(()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===compatPlay.id).length===2);
+ const compatReopen=await openCompat();
+ await until(()=>observeCompat().length===2);
  await compatReopen.waitForFunction(id=>!localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id);
- console.log('Compatibility: no static abort timeout; original legacy start survived the stalled reply and replayed after reopening.');
+ assert.deepEqual(observeCompat()[1].data,observeCompat()[0].data);
+ const compatNamed=await compatReopen.evaluate(()=>{
+   const play=rank.begin('Fixture');
+   rank.finish(play,420);
+   return play;
+ });
+ await compatReopen.waitForFunction(id=>state.some(([entry,s])=>entry===id&&s==='saved'),compatNamed.id);
+ const compatFinish=observed.filter(x=>x.method==='tsunawataru_finish_v1'&&x.data.p_play_id===compatNamed.id);
+ assert.equal(compatFinish.length,1);
+ assert.equal(compatFinish[0].data.p_distance_cm,420);
+ await compatReopen.waitForTimeout(200);
+ assert.equal(await compatReopen.evaluate(()=>fired),0,'successful requests clear the fallback timers');
+ await compatReopen.close();
+ console.log('Compatibility: no static abort timeout; original legacy start replayed, named result saved, successful timers cleared.');
 
  const coldBase='https://start-counter.test';
  const durableId=id(220);
