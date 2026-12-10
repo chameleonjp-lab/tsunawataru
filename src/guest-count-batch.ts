@@ -161,6 +161,37 @@ export function createGuestOutbox({
   };
 }
 
+// Inspect only the known database. Older browsers cannot enumerate databases;
+// abort implicit creation so opening an empty home does not persist anything.
+async function hasPendingGuestOutbox(factory:IDBFactory):Promise<boolean> {
+  if (typeof factory.databases==="function") {
+    try { if (!(await factory.databases()).some(db=>db.name===DB)) return false; }
+    catch { /* An inconclusive list does not prove absence. */ }
+  }
+  return new Promise((resolve,reject)=>{
+    const request=factory.open(DB);
+    let absent=false, blocked=false;
+    request.onupgradeneeded=event=>{absent=event.oldVersion===0;request.transaction?.abort();};
+    request.onblocked=()=>{blocked=true;reject(new Error("Guest count discovery blocked"));};
+    request.onerror=()=>{if(absent&&request.error?.name==="AbortError") resolve(false);else reject(request.error);};
+    request.onsuccess=()=>{
+      const db=request.result;
+      if(blocked||!db.objectStoreNames.contains("state")) {db.close();resolve(false);return;}
+      try {
+        const tx=db.transaction("state","readonly");
+        const read=tx.objectStore("state").get("current");
+        tx.onabort=()=>{db.close();reject(tx.error);};
+        read.onerror=()=>{db.close();reject(read.error);};
+        read.onsuccess=()=>{
+          const state=read.result as State|undefined;
+          db.close();
+          resolve(!!state&&Number.isSafeInteger(state.last)&&Number.isSafeInteger(state.ack)&&state.last>state.ack);
+        };
+      } catch(error) {db.close();reject(error);}
+    };
+  });
+}
+
 export function createGuestCounter({
   win, send, enabled, diagnosticsEnabled = false,
 }: {win:Window & typeof globalThis;send:(wire:Wire)=>Promise<Answer>;enabled:boolean;diagnosticsEnabled?:boolean}) {
@@ -168,6 +199,8 @@ export function createGuestCounter({
   let outbox: ReturnType<typeof createGuestOutbox> | undefined;
   let initialized=enabled;
   let task:Promise<void>|undefined;
+  let probe:Promise<void>|undefined;
+  let probeAgain=false;
   let retryAt=0;
   let closeRequested=false;
   let queued=false;
@@ -188,12 +221,26 @@ export function createGuestCounter({
     } catch { report("storage_read_failed"); }
     return [...pending.values()].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
   }
-  function flush(closing=false) {
+  function flush(closing=false):Promise<void>|undefined {
     closeRequested ||= closing;
     if(task) { queued=true; return task; }
     if(Date.now()<retryAt) return;
     const ingress=recover();
-    if(!initialized && !ingress.length) { closeRequested=false; return; }
+    if(!initialized && !ingress.length) {
+      if (!win.indexedDB) {closeRequested=false;return;}
+      if (probe) {probeAgain=true;return probe;}
+      probe=hasPendingGuestOutbox(win.indexedDB)
+        .then(found=>{if(found) initialized=true;})
+        .catch(()=>{report("guest_outbox_discovery_deferred");})
+        .finally(()=>{
+          probe=undefined;
+          const again=probeAgain;
+          probeAgain=false;
+          if(initialized||again) return flush();
+          closeRequested=false;
+        });
+      return probe;
+    }
     initialized=true;
     task=(async()=>{
       outbox ??= createGuestOutbox({dbFactory:win.indexedDB,ranges:win.IDBKeyRange,uuid:()=>win.crypto.randomUUID(),diagnosticsEnabled});
