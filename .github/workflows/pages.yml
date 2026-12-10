@@ -47,6 +47,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --disable-pip-version-check "playwright==$PLAYWRIGHT_VERSION"
+      - name: Check saved start recovery in isolated Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tw-start-tests" --no-audit --no-fund --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/tw-start-tests/node_modules/playwright" CHROMIUM_PATH="$(command -v google-chrome)" node tests/guest-count-batch.browser.mjs
       - name: Start the development server
         run: |
           npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
