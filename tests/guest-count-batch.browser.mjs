@@ -11,11 +11,13 @@ const browser=await chromium.launch({args:['--no-sandbox'],...(process.env.CHROM
 const ctx=await browser.newContext({serviceWorkers:'block'});
 const observed=[];
 let rejectV2=false;
+let waitOnStart=false;
 await ctx.route('**/*',async route=>{
  const url=new URL(route.request().url());
  if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='POST'){
   const method=url.pathname.split('/').pop(), data=route.request().postDataJSON();
   observed.push({method,data});
+  if(waitOnStart && method==='tsunawataru_start_v1'){waitOnStart=false;return;}
   assert.ok(['tsunawataru_start_v1','tsunawataru_finish_v1','tsunawataru_start_batch_v1'].includes(method));
   if(rejectV2 && method.endsWith('_batch_v1')) return route.abort('failed');
   const payload=method.endsWith('_batch_v1')
@@ -218,6 +220,31 @@ try {
  assert.equal(observed.filter(x=>x.method.endsWith('_batch_v1')).length,batchCount);
  assert.ok(!observed.some(x=>x.method.endsWith('_batch_v1')&&x.data.p_play_ids.includes(newOff.id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
+
+ const compat=await ctx.newPage();
+ await compat.addInitScript(()=>{
+   AbortSignal.timeout=undefined;
+   const nativeTimer=window.setTimeout;
+   window.deadlines=[];
+   window.setTimeout=(callback,ms,...args)=>{
+     if(ms===8000){ deadlines.push(ms);ms=150; }
+     return nativeTimer(callback,ms,...args);
+   };
+ });
+ await compat.goto(fake+'/?disabled');
+ await compat.waitForFunction(()=>window.rank);
+ waitOnStart=true;
+ const compatPlay=await compat.evaluate(()=>rank.begin(''));
+ await until(()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===compatPlay.id).length===1);
+ assert.deepEqual(await compat.evaluate(()=>deadlines),[8000]);
+ await compat.waitForTimeout(200);
+ assert.ok(await compat.evaluate(id=>localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id));
+ await compat.close();
+ const compatReopen=await tab();
+ await compatReopen.evaluate(()=>rank.retry());
+ await until(()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===compatPlay.id).length===2);
+ await compatReopen.waitForFunction(id=>!localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id);
+ console.log('Compatibility: no static abort timeout; original legacy start survived the stalled reply and replayed after reopening.');
 
  const coldBase='https://start-counter.test';
  const durableId=id(220);

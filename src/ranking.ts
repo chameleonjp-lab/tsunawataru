@@ -13,29 +13,39 @@ type Play = { id: string; player: string | null; name: string | null; time: numb
 type Entry = Play & { cm: number | null };
 export type SendState = "sending" | "saved" | "failed";
 
+async function withRpcDeadline<T>(request: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+  const native = globalThis.AbortSignal?.timeout?.(8000);
+  const controller = !native && typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 8000) : undefined;
+  try { return await request(native ?? controller?.signal); }
+  finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
 async function rpc(name: string, params: Record<string, unknown>) {
-  const response = await fetch(api + name, {
-    method: "POST", headers: { apikey: key, "Content-Type": "application/json" },
-    body: JSON.stringify(params), credentials: "omit", redirect: "error",
-    keepalive: true, signal: AbortSignal.timeout(8000),
+  return withRpcDeadline(async signal => {
+    const response = await fetch(api + name, {
+      method: "POST", headers: { apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify(params), credentials: "omit", redirect: "error",
+      keepalive: true, signal,
+    });
+    if (!response.ok) throw new Error("Ranking request failed");
+    return response.json();
   });
-  if (!response.ok) throw new Error("Ranking request failed");
-  return response.json();
 }
 
 export function createRanking(onStatus: (id: string, status: SendState) => void) {
   const guest = official ? createGuestCounter({
-    win: window, enabled: guestBatchEnabled, send: async params => {
+    win: window, enabled: guestBatchEnabled, send: params => withRpcDeadline(async signal => {
       const response = await fetch(api + "tsunawataru_start_batch_v1", {
         method: "POST", headers: { apikey: key, "Content-Type": "application/json" },
         body: JSON.stringify(params), credentials: "omit", redirect: "error", keepalive: true,
-        signal: globalThis.AbortSignal?.timeout?.(8000),
+        signal,
       });
       if (response.ok) return response.json();
       const header = response.headers.get("Retry-After") ?? "";
       const seconds = /^\d+$/.test(header) ? Number(header) : Math.max(0,(Date.parse(header)-Date.now())/1000);
       return {status:"retry",retry_after_seconds:Number.isFinite(seconds)?seconds:0};
-    },
+    }),
   }) : undefined;
   const pending = new Map<string, Entry>();
   const sending = new Set<string>();
