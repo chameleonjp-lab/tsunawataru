@@ -218,4 +218,49 @@ try {
  assert.equal(observed.filter(x=>x.method.endsWith('_batch_v1')).length,batchCount);
  assert.ok(!observed.some(x=>x.method.endsWith('_batch_v1')&&x.data.p_play_ids.includes(newOff.id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
+
+ const coldBase='https://start-counter.test';
+ const durableId=id(220);
+ for(const method of ['normal','missing','rejected']){
+  const cold=await browser.newContext({serviceWorkers:'block'});
+  try {
+    const moduleBody=stripTypeScriptTypes(src);
+    await cold.route('**/*',r=>{
+      const u=new URL(r.request().url());
+      assert.equal(u.origin,coldBase);
+      if(u.pathname==='/counter.js')return r.fulfill({contentType:'text/javascript',body:moduleBody});
+      return r.fulfill({contentType:'text/html',body:`<script type="module">
+       import {createGuestCounter} from '/counter.js';
+       window.realList=indexedDB.databases.bind(indexedDB);
+       if(location.search.includes('missing'))Object.defineProperty(indexedDB,'databases',{value:undefined});
+       if(location.search.includes('rejected'))Object.defineProperty(indexedDB,'databases',{value:async()=>{throw Error('fixture')}});
+       Storage.prototype.setItem=function(){throw Error('fixture storage full')};
+       const enabled=location.search.includes('writer');
+       Object.defineProperty(navigator,'onLine',{value:!enabled});
+       Date.now=()=>enabled?${t}:${t+65_000};
+       window.posts=[];window.counter=createGuestCounter({win:window,enabled,send:async p=>{
+         posts.push(p);return {status:'accepted',accepted_through:p.p_from+p.p_play_ids.length-1};
+       }});
+      </script>`});
+    });
+    const open=async query=>{const p=await cold.newPage();await p.goto(coldBase+'/?'+query);await p.waitForFunction(()=>!!window.counter);return p;};
+    const reader=await open(method);
+    await reader.evaluate(()=>counter.flush());
+    assert.deepEqual(await reader.evaluate(()=>realList()),[]);
+    assert.equal(await reader.evaluate(()=>posts.length),0);
+    const writer=await open('writer');
+    await writer.evaluate(async ([id,t])=>{counter.record(id,t);await counter.flush();await counter.flush();},[durableId,t]);
+    assert.deepEqual(await writer.evaluate(()=>Object.keys(localStorage)),[]);
+    assert.equal((await writer.evaluate(()=>realList())).length,1);
+    await writer.close();
+    await reader.evaluate(async()=>{await counter.flush();await counter.flush();});
+    const packets=await reader.evaluate(()=>posts);
+    assert.equal(packets.length,1);
+    assert.deepEqual(packets[0].p_play_ids,[durableId]);
+    assert.deepEqual(packets[0].p_play_days,['2026-12-06']);
+    await reader.evaluate(()=>counter.flush(true));
+    assert.equal(await reader.evaluate(()=>posts.length),1);
+  } finally {await cold.close();}
+ }
+ console.log('LocalStorage-denied recovery preserves the original JST day, with or without database enumeration.');
 }finally{await browser.close();}
