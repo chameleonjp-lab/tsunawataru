@@ -45,7 +45,9 @@ async function open(){
 let page=await open();
 const busy=page.waitForResponse(r=>r.status()===503 && r.url().endsWith("tsunawataru_start_v1"));
 const play=await page.evaluate(()=>window.rank.begin(""));
-await (await busy).finished();
+// The client cancels the 503 body after reading Retry-After. Chromium need not
+// report a body completion event. The stored retry gate below verifies handling.
+await busy;
 if(!allWritesBlocked) await page.waitForFunction(()=>localStorage.getItem("tsunawataru.v1.anonymous-start-retry"));
 else await page.waitForFunction(async()=>await new Promise(resolve=>{
  const req=indexedDB.open("tsunawataru-legacy-start-outbox",2);
