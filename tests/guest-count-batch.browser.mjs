@@ -287,6 +287,32 @@ try {
  await steady.close();
  console.log('Legacy anonymous start retries exactly once in the same tab after the HTTP wait, without online or visibility actions.');
 
+ const beforeClose=await tab(false);
+ const splitStart=t+700_000;
+ await beforeClose.evaluate(n=>{window.testNow=n;},splitStart);
+ rejectLegacyOnce=true;
+ const firstLeg=await beforeClose.evaluate(()=>rank.begin(''));
+ const startsFor=id=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===id);
+ await until(()=>startsFor(firstLeg.id).length===1);
+ await beforeClose.waitForFunction(()=>!!localStorage.getItem('tsunawataru.v1.anonymous-start-retry'));
+ await beforeClose.close();
+ const [early,other]=await Promise.all([tab(false),tab(false)]);
+ const wake=(page,at)=>page.evaluate(at=>{window.testNow=at;window.dispatchEvent(new Event('online'));},at);
+ await Promise.all([wake(early,splitStart+599_999),wake(other,splitStart+599_999)]);
+ const secondLeg=await early.evaluate(()=>rank.begin(''));
+ await new Promise(r=>setTimeout(r,150));
+ assert.equal(startsFor(firstLeg.id).length,1);
+ assert.equal(startsFor(secondLeg.id).length,0);
+ await Promise.all([wake(early,splitStart+600_000),wake(other,splitStart+600_000)]);
+ await until(()=>startsFor(firstLeg.id).length===2&&startsFor(secondLeg.id).length===1);
+ await Promise.all([wake(early,splitStart+601_000),wake(other,splitStart+601_000)]);
+ await new Promise(r=>setTimeout(r,150));
+ assert.deepEqual(startsFor(firstLeg.id)[0].data,startsFor(firstLeg.id)[1].data);
+ assert.equal(startsFor(firstLeg.id).length,2);
+ assert.equal(startsFor(secondLeg.id).length,1);
+ await Promise.all([early.close(),other.close()]);
+ console.log('Closing/reopening retains the shared wait; two tabs after expiry retain the original packet and do not repeat an accepted start.');
+
  const coldBase='https://start-counter.test';
  const durableId=id(220);
  for(const method of ['normal','missing','rejected']){
