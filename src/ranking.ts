@@ -75,11 +75,16 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
   function legacyDb() {
     return db ??= new Promise<IDBDatabase>((resolve, reject) => {
       const request = window.indexedDB.open("tsunawataru-legacy-start-outbox", 1);
+      let unavailable = false;
       request.onupgradeneeded = () => request.result.createObjectStore("starts");
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error("Legacy outbox unavailable"));
+      request.onblocked = () => {
+        unavailable = true;
+        reject(new Error("Legacy outbox unavailable"));
+      };
       request.onsuccess = () => {
         const live = request.result;
+        if (unavailable) { live.close(); return; }
         live.onversionchange = () => { live.close(); db = undefined; };
         resolve(live);
       };
@@ -188,7 +193,8 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
       const work = async()=>{
         for (const [k, entry] of pending) {
           if (!anonymousStart(entry)) continue;
-          await savingLegacy.get(k);
+          const save = savingLegacy.get(k);
+          if (save) await save;
           const gate = guestGate();
           if (navigator.onLine === false || (gate?.due ?? 0) > Date.now()) return;
           if (storedGuests.has(k)) {
