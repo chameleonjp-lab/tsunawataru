@@ -221,7 +221,20 @@ export function createGuestCounter({
     } catch { report("storage_read_failed"); }
     return [...pending.values()].sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
   }
+  function protectIngress() {
+    if(!memory.size) return;
+    try {
+      for(const entry of memory.values()) {
+        const key=JOURNAL+entry.id;
+        if(win.localStorage.getItem(key)===null) win.localStorage.setItem(key,String(entry.time));
+      }
+      win.localStorage.setItem(USED,"1");
+    } catch { report("storage_write_failed"); }
+  }
   function flush(closing=false):Promise<void>|undefined {
+    // LocalStorage can recover while the separate IndexedDB backoff still applies.
+    // Preserve the original date before returning, including on pagehide.
+    protectIngress();
     closeRequested ||= closing;
     if(task) { queued=true; return task; }
     if(Date.now()<retryAt) return;
@@ -278,10 +291,6 @@ export function createGuestCounter({
     if(!entry) {report("invalid_start");return;}
     initialized=true;
     memory.set(id,entry);
-    try {
-      if(win.localStorage.getItem(JOURNAL+id)===null) win.localStorage.setItem(JOURNAL+id,String(time));
-      win.localStorage.setItem(USED,"1");
-    } catch { report("storage_write_failed"); }
     void flush();
   }
   return {record,flush};
