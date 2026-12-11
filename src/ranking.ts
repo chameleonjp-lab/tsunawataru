@@ -69,6 +69,46 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
   const pending = new Map<string, Entry>();
   const sending = new Set<string>();
   const storedGuests = new Set<string>();
+  const diskLegacy = new Set<string>();
+  const savingLegacy = new Map<string, Promise<unknown>>();
+  let db: Promise<IDBDatabase> | undefined;
+  function legacyDb() {
+    return db ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const request = window.indexedDB.open("tsunawataru-legacy-start-outbox", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("starts");
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Legacy outbox unavailable"));
+      request.onsuccess = () => {
+        const live = request.result;
+        live.onversionchange = () => { live.close(); db = undefined; };
+        resolve(live);
+      };
+    }).catch(error => { db = undefined; throw error; });
+  }
+  async function legacyDisk<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    const live = await legacyDb();
+    return new Promise<T>((resolve, reject) => {
+      const tx = live.transaction("starts", mode);
+      const req = run(tx.objectStore("starts"));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function rehydrateLegacy() {
+    try {
+      const receipts = await legacyDisk("readonly", store => store.getAll());
+      for (const entry of receipts) {
+        if (!entry || !anonymousStart(entry) || !Number.isFinite(entry.time) ||
+            entry.player !== null || typeof entry.id !== "string" ||
+            !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(entry.id)) continue;
+        const k = queuePrefix + entry.id + ".start";
+        diskLegacy.add(k);
+        if (!pending.has(k)) pending.set(k, entry);
+      }
+    } catch { /* Older browsers may not support the fallback storage. */ }
+    void drainGuests();
+  }
   let drainingGuests: Promise<void> | undefined;
   let memoryGate: RetryGate | undefined;
   function guestGate() {
@@ -131,6 +171,13 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
     }
     if (anonymousStart(entry)) {
       try { if (localStorage.getItem(k) !== null) storedGuests.add(k); } catch { /* preserve pending in memory */ }
+      if (!storedGuests.has(k) && official) {
+        const save = legacyDisk("readwrite", store => store.put(entry, k))
+          .then(() => { diskLegacy.add(k); })
+          .catch(() => { /* Keep the exact receipt in memory if both stores fail. */ })
+          .finally(() => { savingLegacy.delete(k); void drainGuests(); });
+        savingLegacy.set(k, save);
+      }
       void drainGuests();
     } else void deliver(k, entry);
   }
@@ -141,6 +188,7 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
       const work = async()=>{
         for (const [k, entry] of pending) {
           if (!anonymousStart(entry)) continue;
+          await savingLegacy.get(k);
           const gate = guestGate();
           if (navigator.onLine === false || (gate?.due ?? 0) > Date.now()) return;
           if (storedGuests.has(k)) {
@@ -149,8 +197,16 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
             } catch { /* keep the exact captured identity */ }
           }
           try {
+            if (diskLegacy.has(k)) {
+              const current = await legacyDisk("readonly", store => store.get(k));
+              if (current === undefined) { diskLegacy.delete(k); pending.delete(k); continue; }
+            }
             if(await rpc("tsunawataru_start_v1",{p_play_id:entry.id,p_player_id:entry.player,p_version:"rope-1",p_name:entry.name},true) !== true)
               throw new Error("Start unavailable");
+            if (diskLegacy.has(k)) {
+              await legacyDisk("readwrite", store => store.delete(k));
+              diskLegacy.delete(k);
+            }
             forget(k);
             if(gate && guestGate()?.due === gate.due) setGuestGate(undefined);
           } catch (error) {
@@ -185,8 +241,10 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
       }
     } catch {}
     for (const [k, entry] of pending) if (!anonymousStart(entry)) void deliver(k, entry);
+    void rehydrateLegacy();
     void drainGuests();
   }
+  if (official) void rehydrateLegacy();
   window.addEventListener("online", flush);
   window.addEventListener("pageshow", flush);
   if (guest) {
@@ -216,3 +274,4 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
     retry: flush,
   };
 }
+

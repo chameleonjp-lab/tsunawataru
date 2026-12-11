@@ -358,3 +358,5 @@ try {
  }
  console.log('LocalStorage-denied recovery preserves the original JST day, with or without database enumeration.');
 }finally{await browser.close();}
+
+await import("./legacy-start-recovery.browser.mjs");
