@@ -12,12 +12,17 @@ const ctx=await browser.newContext({serviceWorkers:'block'});
 const observed=[];
 let rejectV2=false;
 let waitOnStart=false;
+let rejectLegacyOnce=false;
 await ctx.route('**/*',async route=>{
  const url=new URL(route.request().url());
  if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='POST'){
   const method=url.pathname.split('/').pop(), data=route.request().postDataJSON();
   observed.push({method,data});
   if(waitOnStart && method==='tsunawataru_start_v1'){waitOnStart=false;return;}
+  if(rejectLegacyOnce&&method==='tsunawataru_start_v1'){
+   rejectLegacyOnce=false;
+   return route.fulfill({status:503,headers:{'access-control-allow-origin':'*','access-control-expose-headers':'Retry-After','retry-after':'600'},body:'temporarily busy'});
+  }
   assert.ok(['tsunawataru_start_v1','tsunawataru_finish_v1','tsunawataru_start_batch_v1'].includes(method));
   if(rejectV2 && method.endsWith('_batch_v1')) return route.abort('failed');
   const payload=method.endsWith('_batch_v1')
@@ -245,8 +250,10 @@ try {
  await compat.waitForFunction(()=>window.fired===1);
  assert.deepEqual(await compat.evaluate(()=>deadlines),[8000]);
  assert.ok(await compat.evaluate(id=>localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id));
+ await compat.waitForFunction(()=>!!localStorage.getItem('tsunawataru.v1.anonymous-start-retry'));
  await compat.close();
  const compatReopen=await openCompat();
+ await compatReopen.evaluate(t=>{window.testNow=t+60_000;window.dispatchEvent(new Event('online'));},t);
  await until(()=>observeCompat().length===2);
  await compatReopen.waitForFunction(id=>!localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id);
  assert.deepEqual(observeCompat()[1].data,observeCompat()[0].data);
@@ -263,6 +270,22 @@ try {
  assert.equal(await compatReopen.evaluate(()=>fired),0,'successful requests clear the fallback timers');
  await compatReopen.close();
  console.log('Compatibility: no static abort timeout; original legacy start replayed, named result saved, successful timers cleared.');
+
+ const steady=await tab(false);
+ rejectLegacyOnce=true;
+ const lost=await steady.evaluate(()=>rank.begin(''));
+ const oldCalls=()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===lost.id);
+ await until(()=>oldCalls().length===1);
+ await steady.waitForFunction(()=>!!localStorage.getItem('tsunawataru.v1.anonymous-start-retry'));
+ await steady.evaluate(t=>{window.testNow=t+599_999;},t);
+ await new Promise(r=>setTimeout(r,5100));
+ assert.equal(oldCalls().length,1,'even periodic reconciliation must not run before the server floor');
+ await steady.evaluate(t=>{window.testNow=t+600_000;},t);
+ await until(()=>oldCalls().length===2);
+ assert.deepEqual(oldCalls()[1].data,oldCalls()[0].data);
+ await steady.waitForFunction(id=>!localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),lost.id);
+ await steady.close();
+ console.log('Legacy anonymous start retries exactly once in the same tab after the HTTP wait, without online or visibility actions.');
 
  const coldBase='https://start-counter.test';
  const durableId=id(220);
