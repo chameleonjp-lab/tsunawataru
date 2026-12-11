@@ -12,6 +12,12 @@ const t=Date.parse('2026-12-06T14:59:59Z');
 const id=n=>'83f1e99b-1546-4a6f-8870-'+String(n).padStart(12,'0');
 const browser=await chromium.launch({args:['--no-sandbox'],...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const ctx=await browser.newContext({serviceWorkers:'block'});
+
+let phase='open browser';
+const tracePhase=name=>{phase=name;console.log('Start count fixture: '+name);};
+const timeout=setTimeout(()=>{console.error('Start count fixture timed out: '+phase);process.exit(1);},150_000);
+timeout.unref();
+
 const observed=[];
 let rejectV2=false;
 let waitOnStart=false;
@@ -60,6 +66,7 @@ const claim=(p,now,key,close=false)=>p.evaluate(args=>outbox.claim(...args),[now
 const settle=(p,packet,result,now)=>p.evaluate(args=>outbox.settle(...args),[packet,result,now,.5]);
 const until=async fn=>{for(let i=0;i<230;i++){if(await fn())return;await new Promise(r=>setTimeout(r,30));}assert.fail('timed out');};
 try {
+ tracePhase("database upgrade and counter scenarios");
  const [p,q]=await Promise.all([tab(),tab()]);
  await p.evaluate(()=>new Promise((resolve,reject)=>{
   const k=indexedDB.open('rotate-compat',1);
@@ -274,6 +281,7 @@ try {
  await compatReopen.close();
  console.log('Compatibility: no static abort timeout; original legacy start replayed, named result saved, successful timers cleared.');
 
+ tracePhase("legacy retry in one open tab");
  const steady=await tab(false);
  rejectLegacyOnce=true;
  const lost=await steady.evaluate(()=>rank.begin(''));
@@ -290,6 +298,7 @@ try {
  await steady.close();
  console.log('Legacy anonymous start retries exactly once in the same tab after the HTTP wait, without online or visibility actions.');
 
+ tracePhase("legacy retry after reopening two tabs");
  const beforeClose=await tab(false);
  const splitStart=t+700_000;
  await beforeClose.evaluate(n=>{window.testNow=n;},splitStart);
@@ -316,6 +325,7 @@ try {
  await Promise.all([early.close(),other.close()]);
  console.log('Closing/reopening retains the shared wait; two tabs after expiry retain the original packet and do not repeat an accepted start.');
 
+ tracePhase("resume IndexedDB after cold start");
  const coldBase='https://start-counter.test';
  const durableId=id(220);
  for(const method of ['normal','missing','rejected']){
@@ -362,4 +372,6 @@ try {
  console.log('LocalStorage-denied recovery preserves the original JST day, with or without database enumeration.');
 }finally{await browser.close();}
 
+tracePhase("legacy recovery after LocalStorage write refusal");
 await import("./legacy-start-recovery.browser.mjs");
+clearTimeout(timeout);

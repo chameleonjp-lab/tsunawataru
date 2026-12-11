@@ -13,6 +13,7 @@ const webkit=process.env.TEST_BROWSER==="webkit";
 const browser=await (webkit?engines.webkit:engines.chromium).launch({args:webkit?[]:["--no-sandbox"],executablePath:process.env.BROWSER_PATH||process.env.CHROMIUM_PATH||undefined});
 try{
 for(const allWritesBlocked of [false,true]){
+console.log('Legacy storage fixture mode: '+(allWritesBlocked?'all writes blocked':'start-record write blocked'));
 let calls=[],fail=true;
 const context=await browser.newContext({serviceWorkers:"block"});
 await context.addInitScript(({start,allWritesBlocked})=>{
@@ -63,6 +64,7 @@ const saved=await page.evaluate(()=>new Promise((resolve,reject)=>{
 assert.deepEqual(saved,[{...play,cm:null}],"the original time and identifier survive, not just an increment");
 await page.close();
 fail=false;
+console.log('Legacy storage fixture: reopen tabs after durable save');
 const [left,right]=await Promise.all([open(),open()]);
 page=left;
 const at=async t=>Promise.all([left,right].map(p=>p.evaluate(t=>{window.testNow=t;window.rank.retry()},t)));
