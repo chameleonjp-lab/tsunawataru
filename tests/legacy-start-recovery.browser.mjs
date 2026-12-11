@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {stripTypeScriptTypes,createRequire} from "node:module";
 const engines=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
-const raw=await readFile(new URL("../src/ranking.ts",import.meta.url),"utf8");
+const source=await readFile(new URL("../src/ranking.ts",import.meta.url),"utf8");
+const fixtureRpc="https://isolated-tsunawataru-rpc.test";
+const raw=source.replace(/https:\/\/[a-z0-9]+\.supabase\.co/g,fixtureRpc);
+assert.ok(raw!==source && !raw.includes(".supabase.co"),"browser fixture must not embed a production endpoint");
 const code=stripTypeScriptTypes(raw.replace('from "./progress"','from "/progress.js"').replace('from "./guest-count-batch"','from "/guest.js"'));
 const fake="https://fixture.example";
 const start=Date.parse("2026-12-06T14:59:59Z");
@@ -24,7 +27,7 @@ const cors={"access-control-allow-origin":"*","access-control-allow-methods":"PO
 await context.route("**/*",async route=>{
  const req=route.request(),u=new URL(req.url());
  if(u.origin!==fake){
-   if(!u.pathname.startsWith("/rest/v1/rpc/"))return route.abort();
+   if(u.origin!==fixtureRpc||!u.pathname.startsWith("/rest/v1/rpc/"))return route.abort();
    if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:cors});
    assert.equal(req.method(),"POST");
    calls.push([u.pathname.split("/").at(-1),req.postDataJSON()]);

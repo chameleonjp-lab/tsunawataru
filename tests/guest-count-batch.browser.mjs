@@ -3,7 +3,10 @@ import {readFile} from 'node:fs/promises';
 import {createRequire, stripTypeScriptTypes} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const src=await readFile(new URL('../src/guest-count-batch.ts',import.meta.url),'utf8');
-const ranking=await readFile(new URL('../src/ranking.ts',import.meta.url),'utf8');
+const rawRanking=await readFile(new URL('../src/ranking.ts',import.meta.url),'utf8');
+const fakeRpc='https://isolated-tsunawataru-rpc.test';
+const ranking=rawRanking.replace(/https:\/\/[a-z0-9]+\.supabase\.co/g,fakeRpc);
+assert.ok(ranking!==rawRanking && !ranking.includes('.supabase.co'),'browser fixture must not embed a production endpoint');
 const fake='https://fixture.example';
 const t=Date.parse('2026-12-06T14:59:59Z');
 const id=n=>'83f1e99b-1546-4a6f-8870-'+String(n).padStart(12,'0');
@@ -15,7 +18,7 @@ let waitOnStart=false;
 let rejectLegacyOnce=false;
 await ctx.route('**/*',async route=>{
  const url=new URL(route.request().url());
- if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='POST'){
+ if(url.origin===fakeRpc && url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='POST'){
   const method=url.pathname.split('/').pop(), data=route.request().postDataJSON();
   observed.push({method,data});
   if(waitOnStart && method==='tsunawataru_start_v1'){waitOnStart=false;return;}
@@ -29,7 +32,7 @@ await ctx.route('**/*',async route=>{
    ? {status:'accepted',accepted_through:data.p_from+data.p_play_ids.length-1}:true;
   return route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:payload});
  }
- if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='OPTIONS'){
+ if(url.origin===fakeRpc && url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='OPTIONS'){
   return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST',
     'access-control-allow-headers':'apikey,content-type'}});
  }
