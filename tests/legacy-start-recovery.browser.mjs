@@ -6,19 +6,20 @@ const raw=await readFile(new URL("../src/ranking.ts",import.meta.url),"utf8");
 const code=stripTypeScriptTypes(raw.replace('from "./progress"','from "/progress.js"').replace('from "./guest-count-batch"','from "/guest.js"'));
 const fake="https://fixture.example";
 const start=Date.parse("2026-12-06T14:59:59Z");
-let calls=[],fail=true;
 const webkit=process.env.TEST_BROWSER==="webkit";
 const browser=await (webkit?engines.webkit:engines.chromium).launch({args:webkit?[]:["--no-sandbox"],executablePath:process.env.BROWSER_PATH||process.env.CHROMIUM_PATH||undefined});
 try{
+for(const allWritesBlocked of [false,true]){
+let calls=[],fail=true;
 const context=await browser.newContext({serviceWorkers:"block"});
-await context.addInitScript(start=>{
+await context.addInitScript(({start,allWritesBlocked})=>{
  Date.now=()=>window.testNow??start;
  const set=Storage.prototype.setItem;
  Storage.prototype.setItem=function(k,v){
-   if(k.startsWith("tsunawataru.v1.queue."))throw new DOMException("fixture quota","QuotaExceededError");
+   if(allWritesBlocked || k.startsWith("tsunawataru.v1.queue."))throw new DOMException("fixture quota","QuotaExceededError");
    return set.call(this,k,v);
  };
-},start);
+},{start,allWritesBlocked});
 const cors={"access-control-allow-origin":"*","access-control-allow-methods":"POST","access-control-allow-headers":"apikey,content-type","access-control-expose-headers":"retry-after"};
 await context.route("**/*",async route=>{
  const req=route.request(),u=new URL(req.url());
@@ -38,14 +39,21 @@ async function open(){
  const page=await context.newPage();await page.goto(fake);await page.waitForFunction(()=>window.rank);return page;
 }
 let page=await open();
+const busy=page.waitForResponse(r=>r.status()===503 && r.url().endsWith("tsunawataru_start_v1"));
 const play=await page.evaluate(()=>window.rank.begin(""));
-await page.waitForFunction(()=>localStorage.getItem("tsunawataru.v1.anonymous-start-retry"));
+await (await busy).finished();
+if(!allWritesBlocked) await page.waitForFunction(()=>localStorage.getItem("tsunawataru.v1.anonymous-start-retry"));
+else await page.waitForFunction(async()=>await new Promise(resolve=>{
+ const req=indexedDB.open("tsunawataru-legacy-start-outbox",2);
+ req.onerror=()=>resolve(false);
+ req.onsuccess=()=>{const db=req.result;const tx=db.transaction("meta");const q=tx.objectStore("meta").get("retry");tx.oncomplete=()=>{db.close();resolve(q.result?.failures===1)};tx.onabort=()=>resolve(false)};
+}));
 assert.equal(calls.length,1);
 assert.equal(play.time,start);
 assert.equal(calls[0][1].p_play_id,play.id);
 assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith("tsunawataru.v1.queue."))),false);
 const saved=await page.evaluate(()=>new Promise((resolve,reject)=>{
- const req=indexedDB.open("tsunawataru-legacy-start-outbox",1);
+ const req=indexedDB.open("tsunawataru-legacy-start-outbox",2);
  req.onerror=()=>reject(req.error);
  req.onsuccess=()=>{const db=req.result;const tx=db.transaction("starts");const q=tx.objectStore("starts").getAll();tx.oncomplete=()=>{db.close();resolve(q.result)};tx.onabort=()=>reject(tx.error);};
 }));
@@ -70,5 +78,7 @@ const after=await open();
 await after.evaluate(t=>{window.testNow=t;window.rank.retry()},start+1200000);
 await new Promise(r=>setTimeout(r,180));
 assert.equal(calls.length,2,"accepted entry is not replayed after a second restart");
-console.log("PASS legacy ID and timestamp, 600s backoff, renewal, and ACK removal; no batch request");
+console.log("PASS legacy ID and timestamp, 600s backoff, renewal, and ACK removal; no batch request. All writes blocked: "+allWritesBlocked);
+await context.close();
+}
 }finally{await browser.close();}

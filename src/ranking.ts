@@ -74,9 +74,12 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
   let db: Promise<IDBDatabase> | undefined;
   function legacyDb() {
     return db ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = window.indexedDB.open("tsunawataru-legacy-start-outbox", 1);
+      const request = window.indexedDB.open("tsunawataru-legacy-start-outbox", 2);
       let unavailable = false;
-      request.onupgradeneeded = () => request.result.createObjectStore("starts");
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("starts")) request.result.createObjectStore("starts");
+        request.result.createObjectStore("meta");
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => {
         unavailable = true;
@@ -90,11 +93,11 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
       };
     }).catch(error => { db = undefined; throw error; });
   }
-  async function legacyDisk<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  async function legacyDisk<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>, storeName = "starts"): Promise<T> {
     const live = await legacyDb();
     return new Promise<T>((resolve, reject) => {
-      const tx = live.transaction("starts", mode);
-      const req = run(tx.objectStore("starts"));
+      const tx = live.transaction(storeName, mode);
+      const req = run(tx.objectStore(storeName));
       tx.oncomplete = () => resolve(req.result);
       tx.onabort = () => reject(tx.error);
       tx.onerror = () => reject(tx.error);
@@ -124,6 +127,35 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
           value.failures >= 1 && value.failures <= 5) disk = value;
     } catch { /* memory still protects the active tab */ }
     return !disk || (memoryGate && memoryGate.due > disk.due) ? memoryGate : disk;
+  }
+  const validLegacyGate = (value: unknown): value is RetryGate => {
+    if (!value || typeof value !== "object") return false;
+    const {due,failures} = value as Partial<RetryGate>;
+    return typeof due === "number" && Number.isSafeInteger(due) && due >= 0 &&
+      typeof failures === "number" && Number.isInteger(failures) && failures >= 1 && failures <= 5;
+  };
+  async function getRecoveryGate() {
+    const local = guestGate();
+    try {
+      const fallback: unknown = await legacyDisk("readonly", store => store.get("retry"), "meta");
+      if (validLegacyGate(fallback) && (!local || fallback.due > local.due)) return fallback;
+    } catch { /* LocalStorage or memory can still hold the deadline. */ }
+    return local;
+  }
+  async function syncRecoveryGate(value: RetryGate | undefined, previous?: RetryGate) {
+    setGuestGate(value);
+    if (!value || memoryGate) try {
+      await legacyDisk("readwrite", store => {
+        const current = store.get("retry");
+        current.onsuccess = () => {
+          const record: unknown = current.result;
+          if (value && (!validLegacyGate(record) || record.due <= value.due)) store.put(value,"retry");
+          else if (!value && previous && validLegacyGate(record) &&
+              record.due === previous.due && record.failures === previous.failures) store.delete("retry");
+        };
+        return current;
+      }, "meta");
+    } catch { /* Keep the active-tab deadline when durable storage is unavailable. */ }
   }
   function setGuestGate(value: RetryGate | undefined) {
     memoryGate = value;
@@ -195,7 +227,7 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
           if (!anonymousStart(entry)) continue;
           const save = savingLegacy.get(k);
           if (save) await save;
-          const gate = guestGate();
+          const gate = await getRecoveryGate();
           if (navigator.onLine === false || (gate?.due ?? 0) > Date.now()) return;
           if (storedGuests.has(k)) {
             try {
@@ -214,13 +246,13 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
               diskLegacy.delete(k);
             }
             forget(k);
-            if(gate && guestGate()?.due === gate.due) setGuestGate(undefined);
+            if(gate && (await getRecoveryGate())?.due === gate.due) await syncRecoveryGate(undefined,gate);
           } catch (error) {
-            const latest = guestGate();
+            const latest = await getRecoveryGate();
             const failures = Math.min(5,Math.max(gate?.failures ?? 0,latest?.failures ?? 0)+1);
             const server = error instanceof GuestStartRetry ? error.seconds * 1000 : 0;
             const local = Math.min(900_000,60_000*2**(failures-1));
-            setGuestGate({due:Math.max(latest?.due??0,Date.now()+Math.max(local,server)),failures});
+            await syncRecoveryGate({due:Math.max(latest?.due??0,Date.now()+Math.max(local,server)),failures});
             return;
           }
         }
