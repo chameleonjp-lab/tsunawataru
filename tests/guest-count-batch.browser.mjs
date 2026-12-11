@@ -11,11 +11,18 @@ const browser=await chromium.launch({args:['--no-sandbox'],...(process.env.CHROM
 const ctx=await browser.newContext({serviceWorkers:'block'});
 const observed=[];
 let rejectV2=false;
+let waitOnStart=false;
+let rejectLegacyOnce=false;
 await ctx.route('**/*',async route=>{
  const url=new URL(route.request().url());
  if(url.pathname.startsWith('/rest/v1/rpc/') && route.request().method()==='POST'){
   const method=url.pathname.split('/').pop(), data=route.request().postDataJSON();
   observed.push({method,data});
+  if(waitOnStart && method==='tsunawataru_start_v1'){waitOnStart=false;return;}
+  if(rejectLegacyOnce&&method==='tsunawataru_start_v1'){
+   rejectLegacyOnce=false;
+   return route.fulfill({status:503,headers:{'access-control-allow-origin':'*','access-control-expose-headers':'Retry-After','retry-after':'600'},body:'temporarily busy'});
+  }
   assert.ok(['tsunawataru_start_v1','tsunawataru_finish_v1','tsunawataru_start_batch_v1'].includes(method));
   if(rejectV2 && method.endsWith('_batch_v1')) return route.abort('failed');
   const payload=method.endsWith('_batch_v1')
@@ -218,6 +225,93 @@ try {
  assert.equal(observed.filter(x=>x.method.endsWith('_batch_v1')).length,batchCount);
  assert.ok(!observed.some(x=>x.method.endsWith('_batch_v1')&&x.data.p_play_ids.includes(newOff.id)));
  console.log('Isolated Chromium: atomic IndexedDB/lease, JST dates, partial ACK, mid-send start, retry/reopen/rollback, legacy v1, immediate named start/finish and disabled rollout passed.');
+
+ const openCompat=async()=>{
+   const page=await ctx.newPage();
+   await page.addInitScript(()=>{
+     AbortSignal.timeout=undefined;
+     const nativeTimer=window.setTimeout;
+     window.deadlines=[];
+     window.fired=0;
+     window.setTimeout=(callback,ms,...args)=>{
+       if(ms===8000){deadlines.push(ms);return nativeTimer(()=>{window.fired++;callback();},150);}
+       return nativeTimer(callback,ms,...args);
+     };
+   });
+   await page.goto(fake+'/?disabled');
+   await page.waitForFunction(()=>window.rank);
+   return page;
+ };
+ const compat=await openCompat();
+ waitOnStart=true;
+ const compatPlay=await compat.evaluate(()=>rank.begin(''));
+ const observeCompat=()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===compatPlay.id);
+ await until(()=>observeCompat().length===1);
+ await compat.waitForFunction(()=>window.fired===1);
+ assert.deepEqual(await compat.evaluate(()=>deadlines),[8000]);
+ assert.ok(await compat.evaluate(id=>localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id));
+ await compat.waitForFunction(()=>!!localStorage.getItem('tsunawataru.v1.anonymous-start-retry'));
+ await compat.close();
+ const compatReopen=await openCompat();
+ await compatReopen.evaluate(t=>{window.testNow=t+60_000;window.dispatchEvent(new Event('online'));},t);
+ await until(()=>observeCompat().length===2);
+ await compatReopen.waitForFunction(id=>!localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),compatPlay.id);
+ assert.deepEqual(observeCompat()[1].data,observeCompat()[0].data);
+ const compatNamed=await compatReopen.evaluate(()=>{
+   const play=rank.begin('Fixture');
+   rank.finish(play,420);
+   return play;
+ });
+ await compatReopen.waitForFunction(id=>state.some(([entry,s])=>entry===id&&s==='saved'),compatNamed.id);
+ const compatFinish=observed.filter(x=>x.method==='tsunawataru_finish_v1'&&x.data.p_play_id===compatNamed.id);
+ assert.equal(compatFinish.length,1);
+ assert.equal(compatFinish[0].data.p_distance_cm,420);
+ await compatReopen.waitForTimeout(200);
+ assert.equal(await compatReopen.evaluate(()=>fired),0,'successful requests clear the fallback timers');
+ await compatReopen.close();
+ console.log('Compatibility: no static abort timeout; original legacy start replayed, named result saved, successful timers cleared.');
+
+ const steady=await tab(false);
+ rejectLegacyOnce=true;
+ const lost=await steady.evaluate(()=>rank.begin(''));
+ const oldCalls=()=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===lost.id);
+ await until(()=>oldCalls().length===1);
+ await steady.waitForFunction(()=>!!localStorage.getItem('tsunawataru.v1.anonymous-start-retry'));
+ await steady.evaluate(t=>{window.testNow=t+599_999;},t);
+ await new Promise(r=>setTimeout(r,5100));
+ assert.equal(oldCalls().length,1,'even periodic reconciliation must not run before the server floor');
+ await steady.evaluate(t=>{window.testNow=t+600_000;},t);
+ await until(()=>oldCalls().length===2);
+ assert.deepEqual(oldCalls()[1].data,oldCalls()[0].data);
+ await steady.waitForFunction(id=>!localStorage.getItem('tsunawataru.v1.queue.'+id+'.start'),lost.id);
+ await steady.close();
+ console.log('Legacy anonymous start retries exactly once in the same tab after the HTTP wait, without online or visibility actions.');
+
+ const beforeClose=await tab(false);
+ const splitStart=t+700_000;
+ await beforeClose.evaluate(n=>{window.testNow=n;},splitStart);
+ rejectLegacyOnce=true;
+ const firstLeg=await beforeClose.evaluate(()=>rank.begin(''));
+ const startsFor=id=>observed.filter(x=>x.method==='tsunawataru_start_v1'&&x.data.p_play_id===id);
+ await until(()=>startsFor(firstLeg.id).length===1);
+ await beforeClose.waitForFunction(()=>!!localStorage.getItem('tsunawataru.v1.anonymous-start-retry'));
+ await beforeClose.close();
+ const [early,other]=await Promise.all([tab(false),tab(false)]);
+ const wake=(page,at)=>page.evaluate(at=>{window.testNow=at;window.dispatchEvent(new Event('online'));},at);
+ await Promise.all([wake(early,splitStart+599_999),wake(other,splitStart+599_999)]);
+ const secondLeg=await early.evaluate(()=>rank.begin(''));
+ await new Promise(r=>setTimeout(r,150));
+ assert.equal(startsFor(firstLeg.id).length,1);
+ assert.equal(startsFor(secondLeg.id).length,0);
+ await Promise.all([wake(early,splitStart+600_000),wake(other,splitStart+600_000)]);
+ await until(()=>startsFor(firstLeg.id).length===2&&startsFor(secondLeg.id).length===1);
+ await Promise.all([wake(early,splitStart+601_000),wake(other,splitStart+601_000)]);
+ await new Promise(r=>setTimeout(r,150));
+ assert.deepEqual(startsFor(firstLeg.id)[0].data,startsFor(firstLeg.id)[1].data);
+ assert.equal(startsFor(firstLeg.id).length,2);
+ assert.equal(startsFor(secondLeg.id).length,1);
+ await Promise.all([early.close(),other.close()]);
+ console.log('Closing/reopening retains the shared wait; two tabs after expiry retain the original packet and do not repeat an accepted start.');
 
  const coldBase='https://start-counter.test';
  const durableId=id(220);
