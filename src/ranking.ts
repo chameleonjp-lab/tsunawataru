@@ -138,10 +138,12 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
   async function getRecoveryGate() {
     const local = guestGate();
     try {
+      // No IndexedDB API is different from an existing journal becoming unreadable.
+      if (!window.indexedDB) return {gate:local,readable:true};
       const fallback: unknown = await legacyDisk("readonly", store => store.get("retry"), "meta");
-      if (validLegacyGate(fallback) && (!local || fallback.due > local.due)) return fallback;
-    } catch { /* LocalStorage or memory can still hold the deadline. */ }
-    return local;
+      const gate = validLegacyGate(fallback) && (!local || fallback.due > local.due) ? fallback : local;
+      return {gate,readable:true};
+    } catch { return {gate:local,readable:false}; }
   }
   async function syncRecoveryGate(value: RetryGate | undefined, previous?: RetryGate) {
     setGuestGate(value);
@@ -228,8 +230,8 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
           if (!anonymousStart(entry)) continue;
           const save = savingLegacy.get(k);
           if (save) await save;
-          const gate = await getRecoveryGate();
-          if (navigator.onLine === false || (gate?.due ?? 0) > Date.now()) return;
+          const {gate,readable} = await getRecoveryGate();
+          if (!readable || navigator.onLine === false || (gate?.due ?? 0) > Date.now()) return;
           if (storedGuests.has(k)) {
             try {
               if (localStorage.getItem(k) === null) { pending.delete(k); storedGuests.delete(k); continue; }
@@ -247,9 +249,12 @@ export function createRanking(onStatus: (id: string, status: SendState) => void)
               diskLegacy.delete(k);
             }
             forget(k);
-            if(gate && (await getRecoveryGate())?.due === gate.due) await syncRecoveryGate(undefined,gate);
+            if (gate) {
+              const current = await getRecoveryGate();
+              if (current.readable && current.gate?.due === gate.due) await syncRecoveryGate(undefined,gate);
+            }
           } catch (error) {
-            const latest = await getRecoveryGate();
+            const {gate:latest} = await getRecoveryGate();
             const failures = Math.min(5,Math.max(gate?.failures ?? 0,latest?.failures ?? 0)+1);
             const server = error instanceof GuestStartRetry ? error.seconds * 1000 : 0;
             const local = Math.min(900_000,60_000*2**(failures-1));
