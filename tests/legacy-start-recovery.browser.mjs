@@ -22,7 +22,10 @@ await context.addInitScript(({start,allWritesBlocked})=>{
  Date.now=()=>window.testNow??start;
  const get=IDBObjectStore.prototype.get;
  IDBObjectStore.prototype.get=function(key){
-   if(window.denyRetryRead && this.name==='meta' && key==='retry')throw new DOMException('fixture retry deadline temporarily unreadable','SecurityError');
+   if(window.denyRetryRead && this.name==='meta' && key==='retry'){
+     window.metaReadDeniedCount=(window.metaReadDeniedCount||0)+1;
+     throw new DOMException('fixture retry deadline temporarily unreadable','SecurityError');
+   }
    return get.call(this,key);
  };
  const set=Storage.prototype.setItem;
@@ -79,6 +82,15 @@ const [left,right]=await Promise.all([open(denyOnReopen),open(denyOnReopen)]);
 page=left;
 const at=async t=>Promise.all([left,right].map(p=>p.evaluate(t=>{window.testNow=t;window.rank.retry()},t)));
 await at(start+599999);
+if(denyOnReopen) {
+  for(let i=0;i<25;i++) {
+    const reads=await Promise.all([left,right].map(p=>p.evaluate(()=>window.metaReadDeniedCount||0)));
+    if(reads.some(Boolean))break;
+    await new Promise(r=>setTimeout(r,40));
+  }
+  const reads=await Promise.all([left,right].map(p=>p.evaluate(()=>window.metaReadDeniedCount||0)));
+  assert.ok(reads.some(Boolean),"the fixture must actually deny at least one deadline read");
+}
 await new Promise(r=>setTimeout(r,180));
 assert.equal(calls.length,1,mode+": the original 600s backoff also gates fallback recovery");
 if(denyOnReopen) {
