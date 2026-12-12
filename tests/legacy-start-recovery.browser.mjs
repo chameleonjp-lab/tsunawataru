@@ -12,12 +12,22 @@ const start=Date.parse("2026-12-06T14:59:59Z");
 const webkit=process.env.TEST_BROWSER==="webkit";
 const browser=await (webkit?engines.webkit:engines.chromium).launch({args:webkit?[]:["--no-sandbox"],executablePath:process.env.BROWSER_PATH||process.env.CHROMIUM_PATH||undefined});
 try{
-for(const allWritesBlocked of [false,true]){
+for(const mode of ['receipts-rejected','all-rejected','meta-read-denied']){
+const allWritesBlocked=mode!=='receipts-rejected';
+const denyOnReopen=mode==='meta-read-denied';
 console.log('Legacy storage fixture mode: '+(allWritesBlocked?'all writes blocked':'start-record write blocked'));
 let calls=[],fail=true;
 const context=await browser.newContext({serviceWorkers:"block"});
 await context.addInitScript(({start,allWritesBlocked})=>{
  Date.now=()=>window.testNow??start;
+ const get=IDBObjectStore.prototype.get;
+ IDBObjectStore.prototype.get=function(key){
+   if(window.denyRetryRead && this.name==='meta' && key==='retry'){
+     window.metaReadDeniedCount=(window.metaReadDeniedCount||0)+1;
+     throw new DOMException('fixture retry deadline temporarily unreadable','SecurityError');
+   }
+   return get.call(this,key);
+ };
  const set=Storage.prototype.setItem;
  Storage.prototype.setItem=function(k,v){
    if(allWritesBlocked || k.startsWith("tsunawataru.v1.queue."))throw new DOMException("fixture quota","QuotaExceededError");
@@ -39,8 +49,9 @@ await context.route("**/*",async route=>{
  if(u.pathname!=="/")return route.abort();
  return route.fulfill({contentType:"text/html",body:'<script type="module">import {createRanking} from "/ranking.js"; window.rank=createRanking(()=>{});</script>'});
 });
-async function open(){
- const page=await context.newPage();await page.goto(fake);await page.waitForFunction(()=>window.rank);return page;
+async function open(deny=false){
+ const page=await context.newPage();await page.addInitScript(deny=>{window.denyRetryRead=deny;},deny);
+ await page.goto(fake);await page.waitForFunction(()=>window.rank);return page;
 }
 let page=await open();
 const busy=page.waitForResponse(r=>r.status()===503 && r.url().endsWith("tsunawataru_start_v1"));
@@ -67,12 +78,27 @@ assert.deepEqual(saved,[{...play,cm:null}],"the original time and identifier sur
 await page.close();
 fail=false;
 console.log('Legacy storage fixture: reopen tabs after durable save');
-const [left,right]=await Promise.all([open(),open()]);
+const [left,right]=await Promise.all([open(denyOnReopen),open(denyOnReopen)]);
 page=left;
 const at=async t=>Promise.all([left,right].map(p=>p.evaluate(t=>{window.testNow=t;window.rank.retry()},t)));
 await at(start+599999);
+if(denyOnReopen) {
+  for(let i=0;i<25;i++) {
+    const reads=await Promise.all([left,right].map(p=>p.evaluate(()=>window.metaReadDeniedCount||0)));
+    if(reads.some(Boolean))break;
+    await new Promise(r=>setTimeout(r,40));
+  }
+  const reads=await Promise.all([left,right].map(p=>p.evaluate(()=>window.metaReadDeniedCount||0)));
+  assert.ok(reads.some(Boolean),"the fixture must actually deny at least one deadline read");
+}
 await new Promise(r=>setTimeout(r,180));
-assert.equal(calls.length,1,"the original 600s backoff also gates fallback recovery");
+assert.equal(calls.length,1,mode+": the original 600s backoff also gates fallback recovery");
+if(denyOnReopen) {
+  await Promise.all([left,right].map(p=>p.evaluate(()=>{window.denyRetryRead=false;})));
+  await at(start+599999);
+  await new Promise(r=>setTimeout(r,180));
+  assert.equal(calls.length,1,"a readable future deadline still blocks sending");
+}
 await at(start+600001);
 for(let i=0;i<25&&calls.length<2;i++)await new Promise(r=>setTimeout(r,80));
 assert.deepEqual(calls.map(([method,body])=>[method,body.p_play_id]),Array(2).fill(["tsunawataru_start_v1",play.id]),"reopening after storage and temporary send failure must retry the original legacy receipt");
