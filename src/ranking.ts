@@ -20,8 +20,9 @@ function retrySeconds(header: string | null): number {
     ? Math.ceil((Date.parse(value.endsWith(" GMT") ? value : value + " GMT") - Date.now()) / 1000) : 0;
   return Number.isFinite(n) ? Math.min(86400, Math.max(0,n)) : 0;
 }
-const official = location.origin + location.pathname.replace(/index\.html$/, "") === gameURL;
-export const rankingURL = "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru";
+const publicGame = new URL(gameURL);
+const official = (location.origin === publicGame.origin || location.origin === "https://chameleonjp.com") && location.pathname.replace(/index\.html$/, "") === publicGame.pathname;
+export const rankingURL = (globalThis.location?.origin === "https://chameleonjp.com" ? "https://chameleonjp.com/chameleonjp_lab/ranking.html?game=tsunawataru" : "https://chameleonjp-lab.github.io/chameleonjp_lab/ranking.html?game=tsunawataru");
 
 type Play = { id: string; player: string | null; name: string | null; time: number };
 type Entry = Play & { cm: number | null };
